@@ -1,0 +1,63 @@
+version: "3.9"
+
+services:
+  backend:
+    build:
+      context: ./backend
+    container_name: echoo-backend
+    env_file:
+      - ./backend/.env.example
+    environment:
+      DATABASE_URL: postgresql+asyncpg://echoo:echoo@db:5432/echoo
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-access}
+      JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY:-change-me-refresh}
+      CORS_ORIGINS: '["http://localhost:8080"]'
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    expose:
+      - "8000"
+    volumes:
+      - backend_media:/app/media
+
+  db:
+    image: postgres:15-alpine
+    container_name: echoo-db
+    environment:
+      POSTGRES_DB: echoo
+      POSTGRES_USER: echoo
+      POSTGRES_PASSWORD: echoo
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U echoo -d echoo"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: echoo-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    container_name: echoo-nginx
+    depends_on:
+      - backend
+    ports:
+      - "0.0.0.0:8080:80"
+    volumes:
+      - backend_media:/usr/share/nginx/html/media
+
+volumes:
+  db_data:
+  redis_data:
+  backend_media:
