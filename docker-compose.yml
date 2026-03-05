@@ -5,14 +5,15 @@ services:
     build:
       context: ./backend
     container_name: echoo-backend
+    restart: unless-stopped
     env_file:
       - ./backend/.env.example
     environment:
-      DATABASE_URL: postgresql+asyncpg://echoo:echoo@db:5432/echoo
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-echoo}:${POSTGRES_PASSWORD:-echoo}@db:5432/${POSTGRES_DB:-echoo}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-access}
       JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY:-change-me-refresh}
-      CORS_ORIGINS: '["http://localhost:8080"]'
+      CORS_ORIGINS: '["https://echoogram.online", "http://echoogram.online"]'
     depends_on:
       db:
         condition: service_healthy
@@ -22,42 +23,84 @@ services:
       - "8000"
     volumes:
       - backend_media:/app/media
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - default
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: echoo-frontend
+    restart: "no"
+    volumes:
+      - frontend_static:/static
+    entrypoint: [ "sh", "-c", "cp -r /usr/share/nginx/html/. /static/ && echo 'Frontend static files copied successfully'" ]
+    networks:
+      - default
 
   db:
     image: postgres:15-alpine
     container_name: echoo-db
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: echoo
-      POSTGRES_USER: echoo
-      POSTGRES_PASSWORD: echoo
+      POSTGRES_DB: ${POSTGRES_DB:-echoo}
+      POSTGRES_USER: ${POSTGRES_USER:-echoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-echoo}
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U echoo -d echoo"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-echoo} -d ${POSTGRES_DB:-echoo}" ]
       interval: 3s
       timeout: 3s
       retries: 10
+    networks:
+      - default
 
   redis:
     image: redis:7-alpine
     container_name: echoo-redis
+    restart: unless-stopped
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
+    networks:
+      - default
 
   nginx:
     build:
-      context: .
-      dockerfile: nginx/Dockerfile
+      context: ./nginx
     container_name: echoo-nginx
+    restart: unless-stopped
     depends_on:
       - backend
-    ports:
-      - "0.0.0.0:8080:80"
+      - frontend
+    expose:
+      - "80"
+    environment:
+      VIRTUAL_HOST: echoogram.online
+      VIRTUAL_PORT: "80"
+      LETSENCRYPT_HOST: echoogram.online
     volumes:
-      - backend_media:/usr/share/nginx/html/media
+      - frontend_static:/usr/share/nginx/html
+      - backend_media:/usr/share/nginx/html/media:ro
+    networks:
+      - default
+      - web
 
 volumes:
   db_data:
   redis_data:
   backend_media:
+  frontend_static:
+
+
+networks:
+  web:
+    external: true
+  default:
+    driver: bridge
