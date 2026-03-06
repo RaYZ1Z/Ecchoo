@@ -19,6 +19,7 @@ export function useWebRTC(config: UseWebRTCConfig = {}) {
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [muted, setMuted] = useState(false);
@@ -34,28 +35,71 @@ export function useWebRTC(config: UseWebRTCConfig = {}) {
     return servers;
   }, [stunUrl, turnUrl, turnUsername, turnCredential]);
 
-  const ensurePC = useCallback(() => {
-    if (pcRef.current) return pcRef.current;
+  const createPC = useCallback(() => {
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
     const pc = new RTCPeerConnection({ iceServers: getIceServers() });
     pc.onicecandidate = (e) => {
       if (e.candidate) iceCallbackRef.current?.(e.candidate.toJSON());
     };
     pc.ontrack = (e) => {
-      if (e.streams[0]) setRemoteStream(e.streams[0]);
+      console.log("[WebRTC] ontrack fired, track kind:", e.track.kind, "streams:", e.streams.length);
+      let stream = remoteStreamRef.current;
+      if (e.streams[0]) {
+        stream = e.streams[0];
+      } else {
+        if (!stream) stream = new MediaStream();
+        if (!stream.getTracks().some((t) => t.id === e.track.id)) {
+          stream.addTrack(e.track);
+        }
+      }
+      remoteStreamRef.current = stream;
+      setRemoteStream(stream);
+    };
+    pc.onconnectionstatechange = () => {
+      console.log("[WebRTC] connectionState:", pc.connectionState);
+    };
+    pc.oniceconnectionstatechange = () => {
+      console.log("[WebRTC] iceConnectionState:", pc.iceConnectionState);
     };
     pcRef.current = pc;
     return pc;
   }, [getIceServers]);
 
-  const acquireMedia = useCallback(async (withVideo: boolean) => {
+  const tryGetMedia = useCallback(async (withVideo: boolean): Promise<MediaStream | null> => {
     if (localStreamRef.current) return localStreamRef.current;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: withVideo ? { width: { ideal: 640 }, height: { ideal: 480 } } : false
-    });
-    localStreamRef.current = stream;
-    setLocalStream(stream);
-    return stream;
+
+    // Try audio+video together first
+    if (withVideo) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        console.log("[WebRTC] got audio+video");
+        localStreamRef.current = s;
+        setLocalStream(s);
+        return s;
+      } catch (e) {
+        console.warn("[WebRTC] audio+video failed:", (e as Error).name, (e as Error).message);
+      }
+    }
+
+    // Try audio only
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      console.log("[WebRTC] got audio only");
+      localStreamRef.current = s;
+      setLocalStream(s);
+      return s;
+    } catch (e) {
+      console.warn("[WebRTC] audio-only failed:", (e as Error).name, (e as Error).message);
+    }
+
+    console.warn("[WebRTC] no local media, receive-only mode");
+    return null;
   }, []);
 
   const attachTracks = useCallback((stream: MediaStream, pc: RTCPeerConnection) => {
@@ -67,41 +111,53 @@ export function useWebRTC(config: UseWebRTCConfig = {}) {
     });
   }, []);
 
-  /** Caller: get media → create PC → create offer */
   const createOffer = useCallback(async (withVideo: boolean): Promise<RTCSessionDescriptionInit> => {
-    const pc = ensurePC();
-    const stream = await acquireMedia(withVideo);
-    attachTracks(stream, pc);
+    const pc = createPC();
+    const stream = await tryGetMedia(withVideo);
+    if (stream) attachTracks(stream, pc);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
+    console.log("[WebRTC] offer created");
     return offer;
-  }, [ensurePC, acquireMedia, attachTracks]);
+  }, [createPC, tryGetMedia, attachTracks]);
 
-  /** Callee: get media → create PC → set remote offer → create answer */
   const handleOffer = useCallback(async (
     withVideo: boolean,
     remoteSdp: RTCSessionDescriptionInit
   ): Promise<RTCSessionDescriptionInit> => {
-    const pc = ensurePC();
-    const stream = await acquireMedia(withVideo);
-    attachTracks(stream, pc);
-    await pc.setRemoteDescription(new RTCSessionDescription(remoteSdp));
+    const sdp: RTCSessionDescriptionInit =
+      remoteSdp && typeof remoteSdp === "object" && "sdp" in remoteSdp
+        ? { type: (remoteSdp as RTCSessionDescriptionInit).type || "offer", sdp: (remoteSdp as RTCSessionDescriptionInit).sdp }
+        : { type: "offer", sdp: String(remoteSdp) };
+
+    const pc = createPC();
+
+    await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    console.log("[WebRTC] remote description set, transceivers:", pc.getTransceivers().length);
+
+    const stream = await tryGetMedia(withVideo);
+    if (stream) {
+      attachTracks(stream, pc);
+    }
+
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
+    console.log("[WebRTC] answer created, local tracks:", stream?.getTracks().length ?? 0);
+
     for (const c of pendingCandidates.current) {
       await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
     }
     pendingCandidates.current = [];
     return answer;
-  }, [ensurePC, acquireMedia, attachTracks]);
+  }, [createPC, tryGetMedia, attachTracks]);
 
-  /** Caller: set remote answer */
   const handleAnswer = useCallback(async (sdp: RTCSessionDescriptionInit) => {
     const pc = pcRef.current;
     if (!pc) return;
     if (pc.remoteDescription) return;
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      console.log("[WebRTC] answer set");
     } catch (e) {
       console.warn("setRemoteDescription(answer) failed", e);
       return;
@@ -148,10 +204,10 @@ export function useWebRTC(config: UseWebRTCConfig = {}) {
   const close = useCallback(() => {
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
+    remoteStreamRef.current = null;
     setLocalStream(null);
     setRemoteStream(null);
     pendingCandidates.current = [];
-    iceCallbackRef.current = null;
     if (pcRef.current) {
       pcRef.current.close();
       pcRef.current = null;

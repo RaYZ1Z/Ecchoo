@@ -79,7 +79,9 @@ class CallManager:
         call_id = _call_id(chat_id, caller_id)
         existing = await self._get(call_id)
         if existing and existing.state not in ("ended",):
-            raise ValueError("call_already_exists")
+            existing.state = "ended"
+            await self._set(existing)
+            logger.info("Call replaced (previous session ended): %s", call_id)
         session = CallSession(
             call_id=call_id,
             chat_id=chat_id,

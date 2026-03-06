@@ -78,6 +78,7 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
   const [callDuration, setCallDuration] = useState(0);
   const durationTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const endResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastProcessedOfferCallIdRef = useRef<string | null>(null);
 
   const infoRef = useRef<CallInfo | null>(null);
   const stateRef = useRef<CallState>("idle");
@@ -110,16 +111,21 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
     setCallDuration(0);
   }, []);
 
-  const resetCall = useCallback(() => {
+  const clearEndResetTimer = useCallback(() => {
     if (endResetTimer.current) {
       clearTimeout(endResetTimer.current);
       endResetTimer.current = null;
     }
+  }, []);
+
+  const resetCall = useCallback(() => {
+    clearEndResetTimer();
+    lastProcessedOfferCallIdRef.current = null;
     set("idle", null);
     setCallError(null);
     stopDurationTimer();
     rtcRef.current.close();
-  }, [set, stopDurationTimer]);
+  }, [set, stopDurationTimer, clearEndResetTimer]);
 
   const sendIceRef = useRef<((c: RTCIceCandidateInit) => void) | null>(null);
 
@@ -136,19 +142,32 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
     const rtc = rtcRef.current;
     const uid = userIdRef.current;
 
+    console.log(`[Call] event=${event.type} state=${state} info=${info?.callId ?? "none"}`);
+
     if (event.type === "call:initiated") {
       if (info) {
         const updated = { ...info, callId: event.call_id };
         infoRef.current = updated;
         setCallInfo(updated);
+        console.log("[Call] call:initiated => callId set to", event.call_id);
       }
       return;
     }
 
     if (event.type === "error") {
+      console.warn("[Call] error event:", event.message, "current state:", state);
       if (state === "idle") return;
-      if (state === "connected" || state === "ended") return;
       setCallError(event.message);
+      if (state === "connected" || state === "ringing" || state === "ended") return;
+      const terminalInitErrors = new Set([
+        "user_offline",
+        "call_rate_limit_exceeded",
+        "invalid_chat",
+        "call_already_exists",
+        "call_failed"
+      ]);
+      if (!terminalInitErrors.has(event.message)) return;
+      console.log("[Call] terminal error => reset to idle");
       stateRef.current = "idle";
       infoRef.current = null;
       setCallState("idle");
@@ -158,7 +177,11 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
     }
 
     if (event.type === "call:incoming") {
-      if (state !== "idle") return;
+      if (state !== "idle") {
+        console.log("[Call] call:incoming ignored, state =", state);
+        return;
+      }
+      clearEndResetTimer();
       const e = event as CallIncomingEvent;
       const newInfo: CallInfo = {
         callId: e.call_id,
@@ -173,15 +196,21 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
       setCallInfo(newInfo);
       setCallState("ringing");
       setCallError(null);
+      console.log("[Call] call:incoming => ringing");
       return;
     }
 
     if (event.type === "call:accept") {
-      if (!info || !info.isInitiator || state !== "calling") return;
+      if (!info || !info.isInitiator || state !== "calling") {
+        console.log("[Call] call:accept ignored, initiator=", info?.isInitiator, "state=", state);
+        return;
+      }
+      clearEndResetTimer();
       const peerId = info.remoteUserId;
       const callId = info.callId || event.call_id;
       const chatId = info.chatId;
 
+      console.log("[Call] call:accept => creating offer, callId=", callId);
       setupIceRelay(callId, chatId, peerId);
 
       rtc.createOffer(info.withVideo)
@@ -189,9 +218,11 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
           sendWebRTCOffer(callId, chatId, peerId, offer);
           stateRef.current = "connected";
           setCallState("connected");
+          startDurationTimer();
+          console.log("[Call] offer sent => connected");
         })
         .catch((err) => {
-          console.error("createOffer failed", err);
+          console.error("[Call] createOffer failed", err);
           setCallError("Не удалось начать звонок");
           resetCall();
         });
@@ -199,6 +230,7 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
     }
 
     if (event.type === "call:reject") {
+      console.log("[Call] call:reject => idle");
       stateRef.current = "idle";
       infoRef.current = null;
       setCallState("idle");
@@ -209,13 +241,21 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
 
     if (event.type === "call:end") {
       const e = event as { call_id?: string; chat_id?: number };
-      if (info && e.call_id && info.callId && e.call_id !== info.callId) return;
-      if (state !== "calling" && state !== "ringing" && state !== "connected") return;
+      if (info && e.call_id && info.callId && e.call_id !== info.callId) {
+        console.log("[Call] call:end ignored, wrong callId:", e.call_id, "vs", info.callId);
+        return;
+      }
+      if (state !== "calling" && state !== "ringing" && state !== "connected") {
+        console.log("[Call] call:end ignored, state =", state);
+        return;
+      }
+      console.log("[Call] call:end => ended");
       stateRef.current = "ended";
       setCallState("ended");
       rtc.close();
       if (endResetTimer.current) clearTimeout(endResetTimer.current);
       endResetTimer.current = setTimeout(() => {
+        console.log("[Call] endResetTimer => idle");
         resetCall();
       }, 1500);
       return;
@@ -223,29 +263,54 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
 
     if (event.type === "webrtc:offer") {
       const e = event as WebRTCOfferEvent;
-      if (e.target_user_id !== uid || !info) return;
+      if (e.target_user_id !== uid || !info) {
+        console.log("[Call] webrtc:offer ignored, target=", e.target_user_id, "uid=", uid, "info=", !!info);
+        return;
+      }
+      if (!info.isInitiator && lastProcessedOfferCallIdRef.current === e.call_id) {
+        console.log("[Call] webrtc:offer ignored, already processed callId=", e.call_id);
+        return;
+      }
+      clearEndResetTimer();
+      console.log("[Call] webrtc:offer => processing, withVideo=", info.withVideo);
 
       setupIceRelay(e.call_id, e.chat_id, info.remoteUserId);
 
-      rtc.handleOffer(info.withVideo, e.sdp)
-        .then((answer) => {
-          sendWebRTCAnswer(e.call_id, e.chat_id, info.remoteUserId, answer);
-          stateRef.current = "connected";
-          setCallState("connected");
-        })
-        .catch((err) => {
-          console.error("handleOffer failed", err);
-          setCallError("Не удалось принять звонок");
-          resetCall();
-        });
+      const runHandleOffer = () => {
+        rtc.handleOffer(info.withVideo, e.sdp)
+          .then((answer) => {
+            lastProcessedOfferCallIdRef.current = e.call_id;
+            setupIceRelay(e.call_id, e.chat_id, info.remoteUserId);
+            sendWebRTCAnswer(e.call_id, e.chat_id, info.remoteUserId, answer);
+            stateRef.current = "connected";
+            setCallState("connected");
+            startDurationTimer();
+            console.log("[Call] answer sent => connected");
+          })
+          .catch((err) => {
+            console.error("[Call] handleOffer FAILED:", err?.name, err?.message);
+            const msg =
+              err?.name === "NotReadableError"
+                ? "Устройство занято. Закройте другие вкладки/браузеры, затем примите звонок снова."
+                : err?.name === "NotAllowedError"
+                  ? "Разрешите доступ к микрофону и камере в настройках браузера."
+                  : err?.name === "NotFoundError"
+                    ? "Микрофон или камера не найдены."
+                    : `Не удалось принять звонок: ${err?.message || "unknown"}`;
+            setCallError(msg);
+            rtc.close();
+          });
+      };
+      setTimeout(runHandleOffer, 0);
       return;
     }
 
     if (event.type === "webrtc:answer") {
       const e = event as WebRTCAnswerEvent;
       if (e.target_user_id !== uid) return;
+      console.log("[Call] webrtc:answer => setting remote description");
       rtc.handleAnswer(e.sdp).catch((err) =>
-        console.warn("handleAnswer failed", err)
+        console.warn("[Call] handleAnswer failed", err)
       );
       return;
     }
@@ -256,7 +321,7 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
       rtc.addIceCandidate(e.candidate).catch(() => {});
       return;
     }
-  }, [setupIceRelay, sendWebRTCOffer, sendWebRTCAnswer, resetCall]);
+  }, [setupIceRelay, sendWebRTCOffer, sendWebRTCAnswer, resetCall, startDurationTimer]);
 
   useEffect(() => {
     addCallEventListener(handleCallEvent);
@@ -273,6 +338,7 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
 
   const startCall = useCallback(
     (chatId: number, peerUserId: number, withVideo: boolean) => {
+      clearEndResetTimer();
       setCallError(null);
       set("calling", {
         callId: "",
@@ -284,16 +350,17 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
       });
       sendCallInitiate(chatId, withVideo);
     },
-    [set, sendCallInitiate]
+    [set, sendCallInitiate, clearEndResetTimer]
   );
 
   const acceptCall = useCallback(() => {
     const info = infoRef.current;
     if (!info || stateRef.current !== "ringing") return;
-    stateRef.current = "connected";
-    setCallState("connected");
+    clearEndResetTimer();
+    stateRef.current = "calling";
+    setCallState("calling");
     sendCallAccept(info.callId, info.chatId);
-  }, [sendCallAccept]);
+  }, [sendCallAccept, clearEndResetTimer]);
 
   const rejectCall = useCallback(() => {
     const info = infoRef.current;

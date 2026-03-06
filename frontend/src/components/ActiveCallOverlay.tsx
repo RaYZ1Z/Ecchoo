@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useCallback } from "react";
 import { useCall } from "../contexts/CallContext";
 
 const overlayStyles = `
@@ -78,24 +78,47 @@ export default function ActiveCallOverlay() {
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
     if (localVideoRef.current) localVideoRef.current.srcObject = localStream;
   }, [localStream]);
 
-  useEffect(() => {
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
+  const isVideo = callInfo?.withVideo ?? false;
+
+  const attachRemoteAudio = useCallback((el: HTMLAudioElement | null) => {
+    remoteAudioRef.current = el;
+    if (el && remoteStream) {
+      el.srcObject = remoteStream;
+      el.volume = 1;
+      el.play().catch(() => {});
+    }
   }, [remoteStream]);
 
-  if (callState !== "connected" && callState !== "calling") return null;
+  useEffect(() => {
+    if (!remoteStream) return;
+    console.log("[CallOverlay] remoteStream updated, tracks:", remoteStream.getTracks().map(t => t.kind));
+    if (isVideo && remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.volume = 1;
+      remoteVideoRef.current.play().catch(() => {});
+    }
+    if (!isVideo && remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteStream;
+      remoteAudioRef.current.volume = 1;
+      remoteAudioRef.current.play().catch(() => {});
+    }
+  }, [remoteStream, isVideo]);
 
-  const isVideo = callInfo?.withVideo ?? false;
+  if (callState !== "connected" && callState !== "calling") return null;
   const remoteName = callInfo?.remoteUsername ?? "Звонок";
   const initial = remoteName.charAt(0).toUpperCase();
 
   return (
     <>
       <style>{overlayStyles}</style>
+      {/* Always-mounted audio element for remote sound (voice & video calls) */}
+      <audio ref={attachRemoteAudio} autoPlay style={{ position: "absolute", width: 0, height: 0, opacity: 0, pointerEvents: "none" }} />
       <div style={{
         position: "fixed", inset: 0, zIndex: 9998,
         background: "linear-gradient(180deg, #0f172a 0%, #1e293b 100%)",
@@ -114,7 +137,7 @@ export default function ActiveCallOverlay() {
             {remoteName}
           </span>
           <span style={{ fontSize: "0.85rem", color: callState === "connected" ? "#34d399" : "#94a3b8" }}>
-            {callState === "calling" ? "Вызов..." : formatDuration(callDuration)}
+            {callState === "calling" ? "Подключение..." : formatDuration(callDuration)}
           </span>
         </div>
 
@@ -126,7 +149,9 @@ export default function ActiveCallOverlay() {
         }}>
           {isVideo && remoteStream ? (
             <video
-              ref={remoteVideoRef} autoPlay playsInline
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
               style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000" }}
             />
           ) : (
