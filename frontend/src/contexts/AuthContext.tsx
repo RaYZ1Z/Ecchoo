@@ -203,10 +203,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const register = useCallback(
     async (username: string, email: string, password: string) => {
-      const response = await registerApi(username, email, password);
-      await handleLoginResponse(response, true);
+      await registerApi(username, email, password);
+      // No tokens — user must confirm email, then log in
     },
-    [handleLoginResponse]
+    []
   );
 
   const refresh = useCallback(async () => {

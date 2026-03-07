@@ -39,9 +39,7 @@ const ProfileEditModal = ({ user, onClose, onUpdate, onUploadAvatar }: ProfileEd
   const [username, setUsername] = useState(user.username);
   const [bio, setBio] = useState(user.bio ?? "");
   const [saving, setSaving] = useState(false);
-  const [avatarUploading, setAvatarUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setUsername(user.username);
@@ -68,21 +66,6 @@ const ProfileEditModal = ({ user, onClose, onUpdate, onUploadAvatar }: ProfileEd
       setError("Не удалось сохранить");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleAvatarChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setAvatarUploading(true);
-    setError(null);
-    try {
-      await onUploadAvatar(file);
-    } catch {
-      setError("Не удалось обновить аватар");
-    } finally {
-      setAvatarUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -119,9 +102,7 @@ const ProfileEditModal = ({ user, onClose, onUpdate, onUploadAvatar }: ProfileEd
         style={{
           width: "100%",
           maxWidth: 420,
-          maxHeight: "90vh",
-          display: "flex",
-          flexDirection: "column",
+          width: "100%",
           background: "var(--echo-glass-strong)",
           backdropFilter: "blur(24px)",
           borderRadius: "var(--echo-radius-xl)",
@@ -169,56 +150,12 @@ const ProfileEditModal = ({ user, onClose, onUpdate, onUploadAvatar }: ProfileEd
         <form
           onSubmit={handleSubmit}
           style={{
-            padding: "1.25rem 1.5rem",
+            padding: "1.25rem 1.5rem 1.5rem",
             display: "flex",
             flexDirection: "column",
-            gap: "1.25rem",
-            overflowY: "auto",
-            flex: "1 1 0",
-            minHeight: 0
+            gap: "1rem"
           }}
         >
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
-            <div style={{ position: "relative", lineHeight: 0 }}>
-              <Avatar src={user.avatar_url} name={user.username} size={96} online={false} />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={avatarUploading}
-                title="Сменить аватар"
-                style={{
-                  position: "absolute",
-                  bottom: 2,
-                  right: 2,
-                  width: 32,
-                  height: 32,
-                  borderRadius: "50%",
-                  border: "2px solid var(--echo-glass-strong)",
-                  background: "var(--echo-accent-button)",
-                  color: "#fff",
-                  cursor: avatarUploading ? "wait" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "0.95rem",
-                  boxShadow: "var(--echo-glow-accent)"
-                }}
-              >
-                {avatarUploading ? "…" : "✎"}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                style={{ display: "none" }}
-                onChange={handleAvatarChange}
-              />
-            </div>
-            <span style={{ fontSize: "0.8rem", color: "var(--echo-text-muted)", textAlign: "center" }}>
-              Нажмите на иконку, чтобы изменить фото
-            </span>
-          </div>
-
           {error && (
             <div
               style={{

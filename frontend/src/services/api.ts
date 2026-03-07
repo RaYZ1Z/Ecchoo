@@ -69,17 +69,30 @@ export const login = async (email: string, password: string): Promise<LoginRespo
   return data;
 };
 
+export interface RegisterResponse {
+  message: string;
+  email: string;
+}
+
 export const register = async (
   username: string,
   email: string,
   password: string
-): Promise<LoginResponse> => {
-  const { data } = await api.post<LoginResponse>("/auth/register", {
+): Promise<RegisterResponse> => {
+  const { data } = await api.post<RegisterResponse>("/auth/register", {
     username,
     email,
     password
   });
   return data;
+};
+
+export const confirmEmail = async (email: string, code: string): Promise<void> => {
+  await api.post("/auth/confirm-email", { email, code });
+};
+
+export const resendConfirmationCode = async (email: string): Promise<void> => {
+  await api.post("/auth/resend-confirmation-code", { email });
 };
 
 export const refreshToken = async (refreshTokenValue: string): Promise<TokenPair> => {

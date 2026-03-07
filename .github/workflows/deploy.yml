@@ -1,0 +1,53 @@
+name: Echoo CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание кода
+        uses: actions/checkout@v3
+
+      - name: Установка Node.js 20
+        uses: actions/setup-node@v3
+        with:
+          node-version: '20'
+
+      - name: Тест сборки Frontend
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Установка Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Тест зависимостей Backend
+        working-directory: ./backend
+        run: pip install -r requirements.txt
+
+  build:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Скачивание кода
+        uses: actions/checkout@v3
+
+      - name: Проверка сборки Docker-образов
+        run: docker compose build
+
+
+  deploy:
+    runs-on: self-hosted 
+    needs: build
+    steps:
+      - name: Обновление кода и перезапуск
+        run: |
+          cd /root/echoo
+          git pull origin main
+          docker compose up --build -d

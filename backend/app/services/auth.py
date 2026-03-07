@@ -13,12 +13,14 @@ from app.models.user import User
 from app.repositories.token import RefreshTokenRepository
 from app.repositories.user import UserRepository
 from app.schemas import (
+    EmailConfirmRequest,
     LoginResponse,
     RefreshTokenRequest,
     TokenPair,
     UserCreate,
     UserLogin,
 )
+from app.services.email import send_email_confirmation_code
 
 
 def _hash_token(token: str) -> str:
@@ -46,6 +48,18 @@ class AuthService:
 
         password_hash = get_password_hash(user_in.password)
         user = await self.user_repo.create(user_in, password_hash)
+
+        # Generate and send email confirmation code (6 hex chars).
+        code = secrets.token_hex(3)
+        user.email_confirm_code = code
+        user.email_confirm_sent_at = datetime.now(timezone.utc)
+        try:
+            send_email_confirmation_code(user.email, code)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("Register: email send failed for %s: %s", user.email, e)
+            # Регистрацию не отменяем — пользователь может запросить код повторно
+
         return user
 
     async def authenticate(self, credentials: UserLogin) -> User:
@@ -54,6 +68,11 @@ class AuthService:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials",
+            )
+        if not getattr(user, "email_confirmed", True):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Подтвердите email по ссылке из письма",
             )
         return user
 
@@ -109,3 +128,48 @@ class AuthService:
 
     async def logout_all(self, user_id: int) -> None:
         await self.refresh_repo.delete_for_user(user_id)
+
+    async def confirm_email(self, payload: EmailConfirmRequest) -> None:
+        user = await self.user_repo.get_by_email(payload.email)
+        if not user or not user.email_confirm_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid confirmation data",
+            )
+        if user.email_confirm_code != payload.code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid confirmation code",
+            )
+        user.email_confirmed = True
+        user.email_confirm_code = None
+        await self.session.flush()
+
+    async def resend_confirmation_code(self, email: str) -> None:
+        user = await self.user_repo.get_by_email(email)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Пользователь с таким email не найден",
+            )
+        if user.email_confirmed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email уже подтверждён",
+            )
+        now = datetime.now(timezone.utc)
+        if user.email_confirm_sent_at:
+            elapsed = (now - user.email_confirm_sent_at).total_seconds()
+            if elapsed < 60:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Повторная отправка возможна через {int(60 - elapsed)} сек",
+                )
+        code = secrets.token_hex(3)
+        user.email_confirm_code = code
+        user.email_confirm_sent_at = now
+        try:
+            send_email_confirmation_code(user.email, code)
+        except Exception:
+            pass
+        await self.session.flush()

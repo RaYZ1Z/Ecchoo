@@ -31,3 +31,17 @@ class LogoutRequest(BaseModel):
 class LoginResponse(TokenPair):
     user_id: int
     issued_at: datetime
+
+
+class RegisterResponse(BaseModel):
+    message: str = "confirmation_sent"
+    email: str
+
+
+class EmailConfirmRequest(BaseModel):
+    email: str
+    code: str
+
+
+class ResendCodeRequest(BaseModel):
+    email: str

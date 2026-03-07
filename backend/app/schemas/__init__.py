@@ -1,4 +1,13 @@
-from app.schemas.auth import LoginResponse, LogoutRequest, RefreshTokenRequest, TokenPair, TokenPayload
+from app.schemas.auth import (
+    EmailConfirmRequest,
+    LoginResponse,
+    LogoutRequest,
+    RefreshTokenRequest,
+    RegisterResponse,
+    ResendCodeRequest,
+    TokenPair,
+    TokenPayload,
+)
 from app.schemas.chat import ChatCreate, ChatDetail, ChatSummary
 from app.schemas.message import (
     MarkReadRequest,
@@ -25,6 +34,9 @@ __all__ = [
     "RefreshTokenRequest",
     "LogoutRequest",
     "TokenPayload",
+    "RegisterResponse",
+    "ResendCodeRequest",
+    "EmailConfirmRequest",
     "ChatCreate",
     "ChatSummary",
     "ChatDetail",

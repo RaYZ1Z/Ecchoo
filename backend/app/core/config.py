@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     turn_username: str | None = None
     turn_credential: str | None = None
 
+    # SMTP / email (e.g. Gmail app password)
+    smtp_host: str = Field("smtp.gmail.com", alias="SMTP_HOST")
+    smtp_port: int = Field(587, alias="SMTP_PORT")
+    smtp_user: str | None = Field(None, alias="SMTP_USER")
+    smtp_password: str | None = Field(None, alias="SMTP_PASSWORD")
+    smtp_use_tls: bool = Field(True, alias="SMTP_USE_TLS")
+    smtp_from: str | None = Field(None, alias="SMTP_FROM")
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="allow"
     )

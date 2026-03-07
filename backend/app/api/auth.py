@@ -5,8 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
 from app.schemas import (
+    EmailConfirmRequest,
     LoginResponse,
     LogoutRequest,
+    RegisterResponse,
+    ResendCodeRequest,
     RefreshTokenRequest,
     TokenPair,
     UserCreate,
@@ -18,16 +21,15 @@ from app.services.auth import AuthService
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=LoginResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
     payload: UserCreate,
     session: AsyncSession = Depends(get_db_session),
-) -> LoginResponse:
+) -> RegisterResponse:
     service = AuthService(session)
-    user = await service.register(payload)
-    tokens = await service.issue_tokens(user)
+    await service.register(payload)
     await session.commit()
-    return tokens
+    return RegisterResponse(message="confirmation_sent", email=payload.email)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -60,4 +62,24 @@ async def logout(
 ) -> None:
     service = AuthService(session)
     await service.logout(payload)
+    await session.commit()
+
+
+@router.post("/confirm-email", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def confirm_email(
+    payload: EmailConfirmRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    service = AuthService(session)
+    await service.confirm_email(payload)
+    await session.commit()
+
+
+@router.post("/resend-confirmation-code", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def resend_confirmation_code(
+    payload: ResendCodeRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    service = AuthService(session)
+    await service.resend_confirmation_code(payload.email)
     await session.commit()

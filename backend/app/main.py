@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("app").setLevel(logging.INFO)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 

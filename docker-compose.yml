@@ -6,14 +6,18 @@ services:
       context: ./backend
     container_name: echoo-backend
     restart: unless-stopped
-    env_file:
-      - ./backend/.env.example
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-echoo}:${POSTGRES_PASSWORD:-echoo}@db:5432/${POSTGRES_DB:-echoo}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-access}
       JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY:-change-me-refresh}
       CORS_ORIGINS: '["https://echoogram.online", "http://echoogram.online", "http://localhost", "http://127.0.0.1"]'
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: "587"
+      SMTP_USER: echooogram@gmail.com
+      SMTP_PASSWORD: bbjndfnkhxybgudl
+      SMTP_USE_TLS: "true"
+      SMTP_FROM: "Echoo <echooogram@gmail.com>"
     depends_on:
       db:
         condition: service_healthy
@@ -79,8 +83,8 @@ services:
     depends_on:
       - backend
       - frontend
-    ports:
-      - "80:80"
+    expose:
+      - "80"
     environment:
       VIRTUAL_HOST: echoogram.online
       VIRTUAL_PORT: "80"

@@ -1,9 +1,10 @@
 import axios from "axios";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import { useAuth } from "../contexts/AuthContext";
+import { confirmEmail, resendConfirmationCode } from "../services/api";
 
-type Mode = "login" | "register";
+type Mode = "login" | "register" | "confirm";
 
 const MAX_PASSWORD_BYTES = 72;
 
@@ -76,18 +77,127 @@ const inputStyle = {
   boxSizing: "border-box" as const
 };
 
+const RESEND_COOLDOWN_SEC = 60;
+
+const ResendCodeBlock = ({
+  email,
+  resendCooldownUntil,
+  setResendCooldownUntil,
+  resendLoading,
+  setResendLoading,
+  setError
+}: {
+  email: string;
+  resendCooldownUntil: number;
+  setResendCooldownUntil: (n: number) => void;
+  resendLoading: boolean;
+  setResendLoading: (b: boolean) => void;
+  setError: (s: string | null) => void;
+}) => {
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    const update = () => {
+      const left = Math.max(0, Math.ceil((resendCooldownUntil - Date.now()) / 1000));
+      setSecondsLeft(left);
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [resendCooldownUntil]);
+
+  const handleResend = async () => {
+    if (secondsLeft > 0 || resendLoading) return;
+    setError(null);
+    setResendLoading(true);
+    try {
+      await resendConfirmationCode(email);
+      setResendCooldownUntil(Date.now() + RESEND_COOLDOWN_SEC * 1000);
+    } catch (err) {
+      let message = "Не удалось отправить код повторно";
+      if (axios.isAxiosError(err)) {
+        const detail = err.response?.data?.detail;
+        if (detail && typeof detail === "string") message = detail;
+      }
+      setError(message);
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
+  const canResend = secondsLeft <= 0 && !resendLoading;
+
+  return (
+    <div style={{ marginTop: "0.75rem" }}>
+      {canResend ? (
+        <button
+          type="button"
+          onClick={handleResend}
+          style={{
+            background: "none",
+            border: "none",
+            color: "var(--echo-accent)",
+            cursor: "pointer",
+            fontSize: "0.8rem",
+            fontWeight: 600,
+            padding: 0
+          }}
+        >
+          {resendLoading ? "Отправка…" : "Отправить код повторно"}
+        </button>
+      ) : (
+        <span style={{ fontSize: "0.8rem", color: "var(--echo-text-muted)" }}>
+          Повторно через {secondsLeft} сек
+        </span>
+      )}
+    </div>
+  );
+};
+
 const AuthPage = () => {
   const { login, register } = useAuth();
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmCode, setConfirmCode] = useState("");
+  const [justRegisteredEmail, setJustRegisteredEmail] = useState<string | null>(null);
+  const [resendCooldownUntil, setResendCooldownUntil] = useState(0);
+  const [resendLoading, setResendLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (mode === "confirm") {
+      if (!justRegisteredEmail) {
+        setError("Сначала зарегистрируйтесь, чтобы получить код.");
+        return;
+      }
+      if (!confirmCode.trim()) {
+        setError("Введите код подтверждения из письма.");
+        return;
+      }
+      setLoading(true);
+      try {
+        await confirmEmail(justRegisteredEmail, confirmCode.trim());
+        setError(null);
+        await login(justRegisteredEmail, password);
+      } catch (err) {
+        let message = "Не удалось подтвердить email";
+        if (axios.isAxiosError(err)) {
+          const detail = err.response?.data?.detail;
+          if (detail && typeof detail === "string") {
+            message = detail;
+          }
+        }
+        setError(message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     const passwordBytes = new TextEncoder().encode(password).length;
     if (passwordBytes > MAX_PASSWORD_BYTES) {
       setError("Пароль не должен превышать 72 байта (обычно до 72 латинских символов).");
@@ -99,6 +209,10 @@ const AuthPage = () => {
         await login(email, password);
       } else {
         await register(username, email, password);
+        setJustRegisteredEmail(email);
+        setConfirmCode("");
+        setResendCooldownUntil(Date.now() + 60_000);
+        setMode("confirm");
       }
     } catch (err) {
       let message = mode === "login" ? "Неверный email или пароль" : "Не удалось создать учетную запись";
@@ -229,7 +343,7 @@ const AuthPage = () => {
                 fontSize: "0.9rem"
               }}
             >
-              {m === "login" ? "Войти" : "Регистрация"}
+                {m === "login" ? "Войти" : "Регистрация"}
             </button>
           ))}
         </div>
@@ -254,36 +368,69 @@ const AuthPage = () => {
               />
             </div>
           )}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-            <label htmlFor="email" style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem", fontWeight: 500 }}>
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              style={inputStyle}
-            />
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-            <label htmlFor="password" style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem", fontWeight: 500 }}>
-              Пароль
-            </label>
-            <input
-              id="password"
-              type="password"
-              required
-              minLength={8}
-              maxLength={72}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-              style={inputStyle}
-            />
-          </div>
+          {mode !== "confirm" && (
+            <>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                <label htmlFor="email" style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem", fontWeight: 500 }}>
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@example.com"
+                  style={inputStyle}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                <label htmlFor="password" style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem", fontWeight: 500 }}>
+                  Пароль
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="••••••••"
+                  style={inputStyle}
+                />
+              </div>
+            </>
+          )}
+          {mode === "confirm" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+              <label htmlFor="confirm_code" style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem", fontWeight: 500 }}>
+                Код подтверждения
+              </label>
+              <input
+                id="confirm_code"
+                type="text"
+                required
+                value={confirmCode}
+                onChange={(event) => setConfirmCode(event.target.value)}
+                placeholder="Введите код из письма"
+                style={inputStyle}
+              />
+              <p style={{ margin: 0, marginTop: "0.25rem", fontSize: "0.78rem", color: "var(--echo-text-muted)" }}>
+                Мы отправили шестизначный код на почту {justRegisteredEmail ?? "ваш email"}.
+              </p>
+              {justRegisteredEmail && (
+                <ResendCodeBlock
+                  email={justRegisteredEmail}
+                  resendCooldownUntil={resendCooldownUntil}
+                  setResendCooldownUntil={setResendCooldownUntil}
+                  resendLoading={resendLoading}
+                  setResendLoading={setResendLoading}
+                  setError={setError}
+                />
+              )}
+            </div>
+          )}
           {error && (
             <div
               style={{
@@ -315,7 +462,13 @@ const AuthPage = () => {
               transition: "all var(--echo-transition)"
             }}
           >
-            {loading ? "Подождите..." : mode === "login" ? "Войти" : "Создать аккаунт"}
+            {loading
+              ? "Подождите..."
+              : mode === "login"
+              ? "Войти"
+              : mode === "register"
+              ? "Создать аккаунт"
+              : "Подтвердить email"}
           </button>
         </form>
         <div
@@ -326,20 +479,41 @@ const AuthPage = () => {
             textAlign: "center"
           }}
         >
-          {mode === "login" ? "Нет аккаунта?" : "Уже есть аккаунт?"}{" "}
-          <button
-            type="button"
-            onClick={toggleMode}
-            style={{
-              background: "none",
-              border: "none",
-              color: "var(--echo-accent)",
-              cursor: "pointer",
-              fontWeight: 600
-            }}
-          >
-            {mode === "login" ? "Создать" : "Войти"}
-          </button>
+          {mode === "confirm" ? (
+            <>
+              Уже подтвердили?{" "}
+              <button
+                type="button"
+                onClick={() => setMode("login")}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--echo-accent)",
+                  cursor: "pointer",
+                  fontWeight: 600
+                }}
+              >
+                Войти
+              </button>
+            </>
+          ) : (
+            <>
+              {mode === "login" ? "Нет аккаунта?" : "Уже есть аккаунт?"}{" "}
+              <button
+                type="button"
+                onClick={toggleMode}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--echo-accent)",
+                  cursor: "pointer",
+                  fontWeight: 600
+                }}
+              >
+                {mode === "login" ? "Создать" : "Войти"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
