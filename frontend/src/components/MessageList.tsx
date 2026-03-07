@@ -4,6 +4,7 @@ import { MessageWithStatus } from "../types/api";
 import { formatDateTime } from "../utils/datetime";
 import { formatAttachmentSize, isFileMessage, parseFileMessage } from "../utils/attachment";
 import { isVoiceMessage, parseVoiceMessage } from "../utils/voice";
+import { isVideoNoteMessage, parseVideoNoteMessage } from "../utils/videoNote";
 import { resolveMediaUrl } from "../services/api";
 import Avatar from "./Avatar";
 
@@ -114,9 +115,9 @@ const VoiceMessageBubble = ({ content }: { content: string }) => {
           width: 40,
           height: 40,
           borderRadius: "50%",
-          border: "none",
-          background: "rgba(255,255,255,0.2)",
-          color: "#f8fafc",
+          border: "1px solid rgba(var(--echo-accent-rgb), 0.2)",
+          background: "rgba(var(--echo-accent-rgb), 0.12)",
+          color: "var(--echo-accent)",
           cursor: "pointer",
           display: "flex",
           alignItems: "center",
@@ -143,7 +144,7 @@ const VoiceMessageBubble = ({ content }: { content: string }) => {
           style={{
             height: 6,
             borderRadius: 3,
-            background: "rgba(255,255,255,0.25)",
+            background: "rgba(var(--echo-accent-rgb), 0.15)",
             overflow: "hidden",
             cursor: "pointer"
           }}
@@ -153,7 +154,8 @@ const VoiceMessageBubble = ({ content }: { content: string }) => {
             style={{
               width: `${progressPct}%`,
               height: "100%",
-              background: "rgba(255,255,255,0.9)",
+              background: "var(--echo-accent)",
+              borderRadius: 3,
               transition: "width 0.08s linear"
             }}
           />
@@ -166,6 +168,150 @@ const VoiceMessageBubble = ({ content }: { content: string }) => {
   );
 };
 
+const VideoNoteMessageBubble = ({ content }: { content: string }) => {
+  const parsed = parseVideoNoteMessage(content);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(() => parsed?.duration ?? 0);
+
+  const href = parsed?.url ? resolveMediaUrl(parsed.url) ?? parsed.url : null;
+
+  useEffect(() => {
+    if (!playing || !videoRef.current) return;
+    const video = videoRef.current;
+    let rafId: number;
+    const tick = () => {
+      if (videoRef.current) {
+        setCurrentTime(videoRef.current.currentTime);
+        if (!videoRef.current.ended) rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing]);
+
+  const handleEnded = () => {
+    setPlaying(false);
+    setCurrentTime(0);
+  };
+
+  const handleLoadedMetadata = () => {
+    if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
+      setDuration(videoRef.current.duration);
+    }
+  };
+
+  const togglePlay = () => {
+    if (!videoRef.current) return;
+    if (playing) {
+      videoRef.current.pause();
+    } else {
+      void videoRef.current.play();
+    }
+    setPlaying(!playing);
+  };
+
+  const safeDuration = Math.max(0, duration);
+  const progressPct = safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;
+
+  if (!parsed?.url || !href) return <span style={{ color: "#94a3b8" }}>Видеосообщение</span>;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
+      <div
+        style={{
+          width: 200,
+          height: 200,
+          position: "relative",
+          flexShrink: 0,
+          clipPath: "circle(50%)",
+          border: "2px solid var(--echo-border-accent)",
+          borderRadius: "50%"
+        }}
+      >
+        <video
+          ref={videoRef}
+          src={href}
+          playsInline
+          onEnded={handleEnded}
+          onLoadedMetadata={handleLoadedMetadata}
+          style={{
+            display: "block",
+            width: "100%",
+            height: "100%",
+            objectFit: "cover"
+          }}
+        />
+        <button
+          type="button"
+          onClick={togglePlay}
+          style={{
+            position: "absolute",
+            inset: 0,
+            margin: "auto",
+            width: 56,
+            height: 56,
+            borderRadius: "50%",
+            border: "none",
+            background: "rgba(0,0,0,0.55)",
+            color: "#f8fafc",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center"
+          }}
+        >
+          {playing ? (
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+            </svg>
+          ) : (
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          )}
+        </button>
+        {playing && (() => {
+          const r = 96;
+          const circ = 2 * Math.PI * r;
+          const offset = circ - (circ * progressPct) / 100;
+          return (
+            <svg
+              width="200"
+              height="200"
+              viewBox="0 0 200 200"
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                transform: "rotate(-90deg)"
+              }}
+            >
+              <circle
+                cx="100"
+                cy="100"
+                r={r}
+                fill="none"
+                stroke="rgba(56, 189, 248, 0.8)"
+                strokeWidth="4"
+                strokeDasharray={circ}
+                strokeDashoffset={offset}
+                strokeLinecap="round"
+                style={{ transition: "stroke-dashoffset 0.15s linear" }}
+              />
+            </svg>
+          );
+        })()}
+      </div>
+      <span style={{ fontSize: "0.75rem", color: "rgba(248,250,252,0.8)" }}>
+        {formatVoiceDuration(playing || currentTime > 0 ? currentTime : safeDuration)}
+        {safeDuration > 0 ? ` / ${formatVoiceDuration(safeDuration)}` : ""}
+      </span>
+    </div>
+  );
+};
+
 const FileMessageBubble = ({ content }: { content: string }) => {
   const parsed = parseFileMessage(content);
   if (!parsed?.url) return <span style={{ color: "#94a3b8" }}>Файл</span>;
@@ -173,57 +319,62 @@ const FileMessageBubble = ({ content }: { content: string }) => {
   const href = resolveMediaUrl(parsed.url) ?? parsed.url;
   const isImage = parsed.mime_type?.startsWith("image/");
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", maxWidth: 280 }}>
-      {isImage ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ display: "block", borderRadius: 8, overflow: "hidden" }}
-        >
-          <img
-            src={href}
-            alt={parsed.filename}
-            style={{
-              maxWidth: "100%",
-              maxHeight: 200,
-              objectFit: "contain",
-              borderRadius: 8
-            }}
-          />
-        </a>
-      ) : null}
+  if (isImage) {
+    return (
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        download={parsed.filename}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.5rem",
-          padding: "0.5rem 0.75rem",
-          background: "rgba(255,255,255,0.15)",
-          borderRadius: 10,
-          color: "#f8fafc",
-          textDecoration: "none",
-          fontSize: "0.9rem"
-        }}
+        style={{ display: "block", borderRadius: 12, overflow: "hidden", maxWidth: 320 }}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" />
-        </svg>
-        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {parsed.filename}
-        </span>
-        {parsed.size != null && (
-          <span style={{ fontSize: "0.75rem", color: "rgba(248,250,252,0.7)" }}>
-            {formatAttachmentSize(parsed.size)}
-          </span>
-        )}
+        <img
+          src={href}
+          alt={parsed.filename}
+          style={{
+            display: "block",
+            maxWidth: "100%",
+            maxHeight: 320,
+            objectFit: "contain",
+            borderRadius: 12
+          }}
+        />
       </a>
-    </div>
+    );
+  }
+
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={parsed.filename}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "0.5rem",
+        padding: "0.5rem 0.75rem",
+        background: "var(--echo-glass)",
+        backdropFilter: "blur(8px)",
+        borderRadius: "var(--echo-radius-sm)",
+        border: "1px solid var(--echo-glass-border)",
+        color: "var(--echo-text)",
+        textDecoration: "none",
+        fontSize: "0.88rem",
+        maxWidth: 280
+      }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" />
+      </svg>
+      <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {parsed.filename}
+      </span>
+      {parsed.size != null && (
+        <span style={{ fontSize: "0.75rem", color: "rgba(248,250,252,0.7)" }}>
+          {formatAttachmentSize(parsed.size)}
+        </span>
+      )}
+    </a>
   );
 };
 
@@ -265,7 +416,10 @@ const MessageList = ({
 
   const canEditMessage = useCallback(
     (m: MessageWithStatus) =>
-      m.sender_id === currentUserId && !isVoiceMessage(m.content) && !isFileMessage(m.content),
+      m.sender_id === currentUserId &&
+      !isVoiceMessage(m.content) &&
+      !isVideoNoteMessage(m.content) &&
+      !isFileMessage(m.content),
     [currentUserId]
   );
 
@@ -330,11 +484,12 @@ const MessageList = ({
               left: contextMenuLeft,
               top: contextMenu.y,
               zIndex: 1001,
-              background: "rgba(15, 23, 42, 0.98)",
-              border: "1px solid rgba(148, 163, 184, 0.2)",
-              borderRadius: "12px",
+              background: "var(--echo-glass-strong)",
+              backdropFilter: "blur(20px)",
+              border: "1px solid var(--echo-glass-border)",
+              borderRadius: "var(--echo-radius)",
               padding: "0.35rem",
-              boxShadow: "0 12px 40px rgba(0,0,0,0.4)",
+              boxShadow: "var(--echo-shadow-lg), var(--echo-glow)",
               display: "flex",
               flexDirection: "column",
               gap: "0.2rem",
@@ -348,18 +503,19 @@ const MessageList = ({
               style={{
                 padding: "0.5rem 0.85rem",
                 border: "none",
-                borderRadius: "8px",
+                borderRadius: "var(--echo-radius-sm)",
                 background: "transparent",
-                color: "#f8fafc",
+                color: "var(--echo-text)",
                 cursor: "pointer",
-                fontSize: "0.9rem",
+                fontSize: "0.88rem",
                 textAlign: "left",
                 display: "flex",
                 alignItems: "center",
-                gap: "0.5rem"
+                gap: "0.5rem",
+                transition: "background var(--echo-transition-fast)"
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(56, 189, 248, 0.2)";
+                e.currentTarget.style.background = "var(--echo-accent-dim)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = "transparent";
@@ -374,18 +530,19 @@ const MessageList = ({
               style={{
                 padding: "0.5rem 0.85rem",
                 border: "none",
-                borderRadius: "8px",
+                borderRadius: "var(--echo-radius-sm)",
                 background: "transparent",
-                color: "#f87171",
+                color: "var(--echo-error)",
                 cursor: "pointer",
-                fontSize: "0.9rem",
+                fontSize: "0.88rem",
                 textAlign: "left",
                 display: "flex",
                 alignItems: "center",
-                gap: "0.5rem"
+                gap: "0.5rem",
+                transition: "background var(--echo-transition-fast)"
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = "rgba(248, 113, 113, 0.15)";
+                e.currentTarget.style.background = "var(--echo-error-dim)";
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = "transparent";
@@ -401,11 +558,12 @@ const MessageList = ({
         const statusLabel = isOwn ? getStatusLabel(message, currentUserId) : null;
         const senderName = memberName(message.sender_id);
         const bubbleBackground = isOwn
-          ? "linear-gradient(135deg, rgba(56, 189, 248, 0.9), rgba(59, 130, 246, 0.75))"
-          : "rgba(30, 41, 59, 0.92)";
+          ? "linear-gradient(135deg, rgba(var(--echo-accent-rgb), 0.12), rgba(99,102,241,0.08))"
+          : "var(--echo-bubble-other)";
         const bubbleShadow = isOwn
-          ? "0 18px 32px rgba(56, 189, 248, 0.25)"
-          : "0 16px 28px rgba(15, 23, 42, 0.45)";
+          ? "var(--echo-glow), inset 0 0 0 1px var(--echo-bubble-own-border)"
+          : "var(--echo-shadow-sm), inset 0 0 0 1px var(--echo-bubble-other-border)";
+        const isVideoNote = isVideoNoteMessage(message.content);
 
         return (
           <div
@@ -428,28 +586,31 @@ const MessageList = ({
             <div style={{ maxWidth: "72%", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
               <div
                 style={{
-                  background: bubbleBackground,
-                  color: "#f8fafc",
-                  borderRadius: "22px",
-                  padding: "0.85rem 1.05rem",
+                  background: isVideoNote ? "transparent" : bubbleBackground,
+                  backdropFilter: isVideoNote ? "none" : "blur(12px)",
+                  color: "var(--echo-text)",
+                  borderRadius: isVideoNote ? "0" : "var(--echo-radius-lg)",
+                  padding: isVideoNote ? "0" : "0.85rem 1.05rem",
                   alignSelf: isOwn ? "flex-end" : "flex-start",
-                  borderTopRightRadius: isOwn ? "8px" : "22px",
-                  borderTopLeftRadius: isOwn ? "22px" : "8px",
-                  boxShadow: bubbleShadow,
+                  borderTopRightRadius: isVideoNote ? "0" : (isOwn ? "6px" : "var(--echo-radius-lg)"),
+                  borderTopLeftRadius: isVideoNote ? "0" : (isOwn ? "var(--echo-radius-lg)" : "6px"),
+                  boxShadow: isVideoNote ? "none" : bubbleShadow,
                   whiteSpace: "pre-wrap",
                   wordBreak: "break-word",
                   lineHeight: 1.45,
                   position: "relative",
-                  overflow: "hidden"
+                  overflow: isVideoNote ? "visible" : "hidden"
                 }}
               >
-                {!isOwn && (
+                {!isOwn && !isVideoNote && (
                   <div style={{ fontSize: "0.78rem", color: "rgba(226, 232, 240, 0.85)", marginBottom: "0.2rem", fontWeight: 600 }}>
                     {senderName}
                   </div>
                 )}
                 {isVoiceMessage(message.content) ? (
                   <VoiceMessageBubble content={message.content} />
+                ) : isVideoNoteMessage(message.content) ? (
+                  <VideoNoteMessageBubble content={message.content} />
                 ) : isFileMessage(message.content) ? (
                   <FileMessageBubble content={message.content} />
                 ) : (
@@ -461,8 +622,8 @@ const MessageList = ({
                   display: "flex",
                   gap: "0.45rem",
                   justifyContent: isOwn ? "flex-end" : "flex-start",
-                  color: "#94a3b8",
-                  fontSize: "0.75rem",
+                  color: "var(--echo-text-muted)",
+                  fontSize: "0.72rem",
                   alignItems: "center"
                 }}
               >
@@ -473,7 +634,7 @@ const MessageList = ({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: "0.25rem",
-                      color: isOwn ? "#bfdbfe" : "#94a3b8"
+                      color: isOwn ? "var(--echo-accent)" : "var(--echo-text-muted)"
                     }}
                   >
                     {statusLabel}
@@ -489,3 +650,6 @@ const MessageList = ({
 };
 
 export default MessageList;
+
+
+

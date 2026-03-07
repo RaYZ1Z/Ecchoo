@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const useEscapeKey = (onEscape: () => void) => {
   useEffect(() => {
@@ -20,12 +21,21 @@ interface ProfileEditModalProps {
   onUploadAvatar: (file: File) => Promise<UserPublic>;
 }
 
-const ProfileEditModal = ({
-  user,
-  onClose,
-  onUpdate,
-  onUploadAvatar
-}: ProfileEditModalProps) => {
+const fieldStyle = {
+  width: "100%",
+  padding: "0.75rem 1rem",
+  borderRadius: "var(--echo-radius)",
+  border: "1px solid var(--echo-glass-border)",
+  background: "var(--echo-glass)",
+  backdropFilter: "blur(8px)",
+  color: "var(--echo-text)",
+  fontSize: "1rem",
+  boxSizing: "border-box" as const,
+  outline: "none",
+  transition: "border-color var(--echo-transition)"
+};
+
+const ProfileEditModal = ({ user, onClose, onUpdate, onUploadAvatar }: ProfileEditModalProps) => {
   const [username, setUsername] = useState(user.username);
   const [bio, setBio] = useState(user.bio ?? "");
   const [saving, setSaving] = useState(false);
@@ -84,7 +94,7 @@ const ProfileEditModal = ({
 
   const isSaveDisabled = saving || username.trim().length < 3;
 
-  return (
+  const modal = (
     <div
       role="dialog"
       aria-modal="true"
@@ -93,36 +103,45 @@ const ProfileEditModal = ({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 100,
+        zIndex: 10000,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "rgba(2, 6, 23, 0.75)",
-        backdropFilter: "blur(6px)",
-        padding: "1rem"
+        background: "rgba(4, 8, 16, 0.85)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
+        padding: "1rem",
+        animation: "echo-call-fade-in 0.2s ease-out",
+        boxSizing: "border-box"
       }}
     >
       <div
         style={{
           width: "100%",
           maxWidth: 420,
-          background: "rgba(15, 23, 42, 0.98)",
-          borderRadius: "24px",
-          border: "1px solid rgba(148, 163, 184, 0.2)",
-          boxShadow: "0 25px 80px rgba(0, 0, 0, 0.5)",
-          overflow: "hidden"
+          maxHeight: "90vh",
+          display: "flex",
+          flexDirection: "column",
+          background: "var(--echo-glass-strong)",
+          backdropFilter: "blur(24px)",
+          borderRadius: "var(--echo-radius-xl)",
+          border: "1px solid var(--echo-glass-border)",
+          boxShadow: "var(--echo-shadow-lg), var(--echo-glow)",
+          overflow: "hidden",
+          animation: "echo-scale-in 0.25s ease-out"
         }}
       >
         <div
           style={{
             padding: "1.25rem 1.5rem",
-            borderBottom: "1px solid rgba(148, 163, 184, 0.15)",
+            borderBottom: "1px solid var(--echo-border)",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between"
+            justifyContent: "space-between",
+            flexShrink: 0
           }}
         >
-          <h2 id="profile-edit-title" style={{ margin: 0, fontSize: "1.25rem", fontWeight: 600, color: "#f8fafc" }}>
+          <h2 id="profile-edit-title" style={{ margin: 0, fontSize: "1.2rem", fontWeight: 600, color: "var(--echo-text)" }}>
             Редактировать профиль
           </h2>
           <button
@@ -132,10 +151,10 @@ const ProfileEditModal = ({
             style={{
               width: 36,
               height: 36,
-              borderRadius: "12px",
-              border: "none",
-              background: "rgba(148, 163, 184, 0.15)",
-              color: "#94a3b8",
+              borderRadius: "var(--echo-radius-sm)",
+              border: "1px solid var(--echo-border)",
+              background: "var(--echo-glass)",
+              color: "var(--echo-text-secondary)",
               fontSize: "1.2rem",
               cursor: "pointer",
               display: "flex",
@@ -147,10 +166,21 @@ const ProfileEditModal = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ padding: "1.5rem" }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: "1.5rem" }}>
-            <div style={{ position: "relative" }}>
-              <Avatar src={user.avatar_url} name={user.username} size={96} online={user.online} />
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            padding: "1.25rem 1.5rem",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1.25rem",
+            overflowY: "auto",
+            flex: "1 1 0",
+            minHeight: 0
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
+            <div style={{ position: "relative", lineHeight: 0 }}>
+              <Avatar src={user.avatar_url} name={user.username} size={96} online={false} />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -158,19 +188,20 @@ const ProfileEditModal = ({
                 title="Сменить аватар"
                 style={{
                   position: "absolute",
-                  bottom: 0,
-                  right: 0,
-                  width: 36,
-                  height: 36,
+                  bottom: 2,
+                  right: 2,
+                  width: 32,
+                  height: 32,
                   borderRadius: "50%",
-                  border: "2px solid rgba(15, 23, 42, 0.98)",
-                  background: "rgba(59, 130, 246, 0.9)",
+                  border: "2px solid var(--echo-glass-strong)",
+                  background: "var(--echo-accent-button)",
                   color: "#fff",
                   cursor: avatarUploading ? "wait" : "pointer",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  fontSize: "1.1rem"
+                  fontSize: "0.95rem",
+                  boxShadow: "var(--echo-glow-accent)"
                 }}
               >
                 {avatarUploading ? "…" : "✎"}
@@ -183,31 +214,28 @@ const ProfileEditModal = ({
                 onChange={handleAvatarChange}
               />
             </div>
-            <div style={{ marginTop: "0.75rem", fontSize: "0.85rem", color: "#94a3b8" }}>
+            <span style={{ fontSize: "0.8rem", color: "var(--echo-text-muted)", textAlign: "center" }}>
               Нажмите на иконку, чтобы изменить фото
-            </div>
+            </span>
           </div>
 
           {error && (
             <div
               style={{
-                padding: "0.75rem 1rem",
-                borderRadius: "12px",
-                background: "rgba(239, 68, 68, 0.15)",
+                padding: "0.65rem 1rem",
+                borderRadius: "var(--echo-radius-sm)",
+                background: "var(--echo-error-dim)",
+                border: "1px solid rgba(248,113,113,0.15)",
                 color: "#fca5a5",
-                fontSize: "0.9rem",
-                marginBottom: "1rem"
+                fontSize: "0.85rem"
               }}
             >
               {error}
             </div>
           )}
 
-          <div style={{ marginBottom: "1rem" }}>
-            <label
-              htmlFor="modal-username"
-              style={{ display: "block", fontSize: "0.85rem", color: "#94a3b8", marginBottom: "0.4rem" }}
-            >
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            <label htmlFor="modal-username" style={{ fontSize: "0.8rem", color: "var(--echo-text-secondary)", fontWeight: 500 }}>
               Имя пользователя
             </label>
             <input
@@ -217,57 +245,34 @@ const ProfileEditModal = ({
               minLength={3}
               maxLength={50}
               autoFocus
-              style={{
-                width: "100%",
-                padding: "0.75rem 1rem",
-                borderRadius: "14px",
-                border: "1px solid rgba(148, 163, 184, 0.25)",
-                background: "rgba(15, 23, 42, 0.6)",
-                color: "#f8fafc",
-                fontSize: "1rem",
-                boxSizing: "border-box"
-              }}
+              style={fieldStyle}
             />
           </div>
 
-          <div style={{ marginBottom: "1.5rem" }}>
-            <label
-              htmlFor="modal-bio"
-              style={{ display: "block", fontSize: "0.85rem", color: "#94a3b8", marginBottom: "0.4rem" }}
-            >
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            <label htmlFor="modal-bio" style={{ fontSize: "0.8rem", color: "var(--echo-text-secondary)", fontWeight: 500 }}>
               О себе
             </label>
             <textarea
               id="modal-bio"
               value={bio}
               onChange={(e) => setBio(e.target.value)}
-              rows={4}
+              rows={3}
               placeholder="Краткое описание о себе..."
-              style={{
-                width: "100%",
-                padding: "0.75rem 1rem",
-                borderRadius: "14px",
-                border: "1px solid rgba(148, 163, 184, 0.25)",
-                background: "rgba(15, 23, 42, 0.6)",
-                color: "#f8fafc",
-                fontSize: "1rem",
-                resize: "vertical",
-                minHeight: 100,
-                boxSizing: "border-box"
-              }}
+              style={{ ...fieldStyle, resize: "vertical", minHeight: 88 }}
             />
           </div>
 
-          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end", marginTop: "0.25rem" }}>
             <button
               type="button"
               onClick={onClose}
               style={{
                 padding: "0.75rem 1.25rem",
-                borderRadius: "14px",
-                border: "1px solid rgba(148, 163, 184, 0.3)",
+                borderRadius: "var(--echo-radius)",
+                border: "1px solid var(--echo-border)",
                 background: "transparent",
-                color: "#94a3b8",
+                color: "var(--echo-text-secondary)",
                 fontWeight: 600,
                 cursor: "pointer"
               }}
@@ -279,12 +284,13 @@ const ProfileEditModal = ({
               disabled={isSaveDisabled}
               style={{
                 padding: "0.75rem 1.5rem",
-                borderRadius: "14px",
+                borderRadius: "var(--echo-radius)",
                 border: "none",
-                background: isSaveDisabled ? "rgba(37, 99, 235, 0.4)" : "linear-gradient(135deg, #38bdf8, #2563eb)",
-                color: "#f8fafc",
+                background: isSaveDisabled ? "rgba(34,211,238,0.15)" : "var(--echo-accent-button)",
+                color: isSaveDisabled ? "var(--echo-text-muted)" : "#fff",
                 fontWeight: 600,
-                cursor: isSaveDisabled ? "not-allowed" : "pointer"
+                cursor: isSaveDisabled ? "not-allowed" : "pointer",
+                boxShadow: isSaveDisabled ? "none" : "var(--echo-glow-accent)"
               }}
             >
               {saving ? "Сохранение…" : "Сохранить"}
@@ -294,6 +300,8 @@ const ProfileEditModal = ({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 };
 
 export default ProfileEditModal;

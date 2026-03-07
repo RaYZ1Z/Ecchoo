@@ -13,7 +13,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-access}
       JWT_REFRESH_SECRET_KEY: ${JWT_REFRESH_SECRET_KEY:-change-me-refresh}
-      CORS_ORIGINS: '["https://echoogram.online", "http://echoogram.online"]'
+      CORS_ORIGINS: '["https://echoogram.online", "http://echoogram.online", "http://localhost", "http://127.0.0.1"]'
     depends_on:
       db:
         condition: service_healthy
@@ -79,8 +79,8 @@ services:
     depends_on:
       - backend
       - frontend
-    expose:
-      - "80"
+    ports:
+      - "80:80"
     environment:
       VIRTUAL_HOST: echoogram.online
       VIRTUAL_PORT: "80"

@@ -1,6 +1,9 @@
 import { ChatSummary } from "../types/api";
 import Avatar from "./Avatar";
 import { fromNow } from "../utils/datetime";
+import { isFileMessage } from "../utils/attachment";
+import { isVoiceMessage } from "../utils/voice";
+import { isVideoNoteMessage } from "../utils/videoNote";
 
 interface ChatListProps {
   chats: ChatSummary[];
@@ -13,28 +16,46 @@ interface ChatListProps {
 
 const removeHtml = (value: string) => value.replace(/<[^>]+>/g, "");
 
+function previewText(content: string): string {
+  if (isVoiceMessage(content)) return "Голосовое сообщение";
+  if (isVideoNoteMessage(content)) return "Видеосообщение";
+  if (isFileMessage(content)) return "Файл";
+  return removeHtml(content);
+}
+
 const SectionTitle = ({ label }: { label: string }) => (
   <div
     style={{
-      fontSize: "0.78rem",
+      fontSize: "0.72rem",
       fontWeight: 600,
-      letterSpacing: "0.08em",
+      letterSpacing: "0.1em",
       textTransform: "uppercase",
-      color: "#64748b",
-      padding: "0.5rem 0.75rem"
+      color: "var(--echo-text-muted)",
+      padding: "0.5rem 0.75rem",
+      display: "flex",
+      alignItems: "center",
+      gap: "0.5rem"
     }}
   >
+    <span style={{
+      flex: 1, height: 1,
+      background: "linear-gradient(90deg, var(--echo-border-accent), transparent)"
+    }} />
     {label}
+    <span style={{
+      flex: 1, height: 1,
+      background: "linear-gradient(270deg, var(--echo-border-accent), transparent)"
+    }} />
   </div>
 );
 
 const PinIcon = ({ filled = false }: { filled?: boolean }) => (
   <svg
     viewBox="0 0 24 24"
-    width={18}
-    height={18}
-    fill={filled ? "#facc15" : "none"}
-    stroke={filled ? "#facc15" : "#94a3b8"}
+    width={16}
+    height={16}
+    fill={filled ? "#fbbf24" : "none"}
+    stroke={filled ? "#fbbf24" : "var(--echo-text-muted)"}
     strokeWidth={1.6}
   >
     <path d="M9 3 6.5 5.5l3 3L5 13l6 6 4.5-4.5 3 3L21 15l-6-6 2.5-2.5-2-2L12 7 9 4z" />
@@ -58,7 +79,7 @@ const ChatListItem = ({
 }) => {
   const companion = chat.members.find((member) => member.id !== currentUserId) ?? chat.members[0];
   const lastMessage = chat.last_message;
-  const previewSource = lastMessage ? removeHtml(lastMessage.content) : "";
+  const previewSource = lastMessage ? previewText(lastMessage.content) : "";
   const maxPreviewLength = 70;
   const clippedPreview =
     previewSource.length > maxPreviewLength
@@ -72,9 +93,9 @@ const ChatListItem = ({
     <div
       style={{
         position: "relative",
-        borderRadius: "18px",
+        borderRadius: "var(--echo-radius)",
         overflow: "hidden",
-        transition: "transform 0.1s ease"
+        transition: "transform var(--echo-transition-fast)"
       }}
     >
       <button
@@ -85,20 +106,22 @@ const ChatListItem = ({
           gap: "0.75rem",
           width: "100%",
           border: "none",
-          borderRadius: "18px",
-          padding: "0.85rem 0.95rem",
+          borderRadius: "var(--echo-radius)",
+          padding: "0.8rem 0.9rem",
           cursor: "pointer",
           textAlign: "left",
-          background: isSelected ? "rgba(37, 99, 235, 0.18)" : "transparent",
-          boxShadow: isSelected ? "0 10px 25px rgba(15,23,42,0.45)" : "none",
-          transition: "background 0.2s ease, box-shadow 0.2s ease"
+          background: isSelected
+            ? "var(--echo-accent-dim)"
+            : "transparent",
+          boxShadow: isSelected ? "inset 0 0 0 1px var(--echo-border-accent), var(--echo-glow)" : "none",
+          transition: "all var(--echo-transition)"
         }}
       >
         <Avatar
           src={companion?.avatar_url}
           name={companion?.username ?? "Чат"}
           online={companion?.online}
-          size={48}
+          size={46}
         />
         <div style={{ flex: 1, overflow: "hidden" }}>
           <div
@@ -107,14 +130,14 @@ const ChatListItem = ({
               justifyContent: "space-between",
               alignItems: "baseline",
               gap: "0.75rem",
-              marginBottom: "0.35rem"
+              marginBottom: "0.3rem"
             }}
           >
             <span
               style={{
-                color: "#e2e8f0",
+                color: "var(--echo-text)",
                 fontWeight: 600,
-                fontSize: "1rem",
+                fontSize: "0.95rem",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap"
@@ -123,7 +146,7 @@ const ChatListItem = ({
               {companion?.username ?? `Чат #${chat.id}`}
             </span>
             {lastMessage && (
-              <span style={{ color: "#64748b", fontSize: "0.78rem", whiteSpace: "nowrap" }}>
+              <span style={{ color: "var(--echo-text-muted)", fontSize: "0.75rem", whiteSpace: "nowrap" }}>
                 {fromNow(lastMessage.created_at)}
               </span>
             )}
@@ -138,8 +161,8 @@ const ChatListItem = ({
           >
             <span
               style={{
-                color: "#94a3b8",
-                fontSize: "0.88rem",
+                color: "var(--echo-text-secondary)",
+                fontSize: "0.85rem",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap"
@@ -150,14 +173,16 @@ const ChatListItem = ({
             {chat.unread_count > 0 && (
               <span
                 style={{
-                  minWidth: "1.6rem",
-                  padding: "0.2rem 0.55rem",
+                  minWidth: "1.5rem",
+                  padding: "0.15rem 0.5rem",
                   borderRadius: "999px",
-                  background: "#2563eb",
-                  color: "#f8fafc",
-                  fontSize: "0.76rem",
-                  fontWeight: 600,
-                  textAlign: "center"
+                  background: "var(--echo-accent-button)",
+                  color: "#fff",
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  textAlign: "center",
+                  animation: "echo-badge-pulse 2s ease-in-out infinite",
+                  boxShadow: "0 0 12px rgba(var(--echo-accent-rgb), 0.3)"
                 }}
               >
                 {chat.unread_count}
@@ -174,18 +199,20 @@ const ChatListItem = ({
         title={isPinned ? "Открепить чат" : "Закрепить чат"}
         style={{
           position: "absolute",
-          top: "0.6rem",
-          right: "0.7rem",
-          width: "1.75rem",
-          height: "1.75rem",
+          top: "0.55rem",
+          right: "0.6rem",
+          width: "1.6rem",
+          height: "1.6rem",
           borderRadius: "999px",
           border: "none",
-          background: "rgba(15, 23, 42, 0.7)",
+          background: "var(--echo-glass)",
+          backdropFilter: "blur(8px)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           cursor: "pointer",
-          transition: "background 0.2s ease"
+          transition: "background var(--echo-transition)",
+          opacity: isPinned ? 1 : 0.6
         }}
       >
         <PinIcon filled={isPinned} />
@@ -199,7 +226,7 @@ const ChatList = ({ chats, pinnedChatIds, currentUserId, selectedChatId, onSelec
     return (
       <div
         style={{
-          color: "#94a3b8",
+          color: "var(--echo-text-secondary)",
           textAlign: "center",
           padding: "2rem 1rem"
         }}
@@ -214,11 +241,11 @@ const ChatList = ({ chats, pinnedChatIds, currentUserId, selectedChatId, onSelec
   const recent = chats.filter((chat) => !pinnedSet.has(chat.id));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
       {pinned.length > 0 && (
         <>
           <SectionTitle label="Закреплённые" />
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             {pinned.map((chat) => (
               <ChatListItem
                 key={`pinned-${chat.id}`}
@@ -237,7 +264,7 @@ const ChatList = ({ chats, pinnedChatIds, currentUserId, selectedChatId, onSelec
       {recent.length > 0 && (
         <>
           {pinned.length > 0 && <SectionTitle label="Недавние" />}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             {recent.map((chat) => (
               <ChatListItem
                 key={`recent-${chat.id}`}

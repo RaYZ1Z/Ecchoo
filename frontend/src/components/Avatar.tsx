@@ -16,9 +16,11 @@ const Avatar = ({ src, name, size = 40, online = false }: AvatarProps) => {
     .toUpperCase();
 
   const resolvedSrc = resolveMediaUrl(src);
+  const fontSize = Math.max(size * 0.35, 11);
+  const dotSize = Math.max(size * 0.24, 8);
 
   return (
-    <div style={{ position: "relative", width: size, height: size }}>
+    <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
       {resolvedSrc ? (
         <img
           src={resolvedSrc}
@@ -28,7 +30,7 @@ const Avatar = ({ src, name, size = 40, online = false }: AvatarProps) => {
             height: "100%",
             borderRadius: "50%",
             objectFit: "cover",
-            border: "2px solid rgba(148, 163, 184, 0.2)"
+            border: "2px solid var(--echo-glass-border)"
           }}
         />
       ) : (
@@ -37,12 +39,15 @@ const Avatar = ({ src, name, size = 40, online = false }: AvatarProps) => {
             width: "100%",
             height: "100%",
             borderRadius: "50%",
-            background: "rgba(59, 130, 246, 0.15)",
-            color: "#60a5fa",
+            background: "linear-gradient(135deg, rgba(34,211,238,0.15), rgba(99,102,241,0.15))",
+            color: "var(--echo-accent)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontWeight: 600
+            fontWeight: 700,
+            fontSize,
+            letterSpacing: "0.02em",
+            border: "2px solid var(--echo-glass-border)"
           }}
         >
           {initials || "?"}
@@ -52,13 +57,14 @@ const Avatar = ({ src, name, size = 40, online = false }: AvatarProps) => {
         <span
           style={{
             position: "absolute",
-            bottom: 2,
-            right: 2,
-            width: size * 0.25,
-            height: size * 0.25,
-            background: "#34d399",
+            bottom: size > 44 ? 2 : 0,
+            right: size > 44 ? 2 : 0,
+            width: dotSize,
+            height: dotSize,
+            background: "var(--echo-online)",
             borderRadius: "50%",
-            border: "2px solid #1f2937"
+            border: `2px solid var(--echo-bg)`,
+            animation: "echo-online-ring 2s ease-in-out infinite"
           }}
         />
       )}

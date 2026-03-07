@@ -187,11 +187,23 @@ export function useWebRTC(config: UseWebRTCConfig = {}) {
   }, []);
 
   const muteAudio = useCallback(() => {
+    const pc = pcRef.current;
+    if (pc) {
+      pc.getSenders().forEach((sender) => {
+        if (sender.track && sender.track.kind === "audio") sender.track.enabled = false;
+      });
+    }
     localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = false; });
     setMuted(true);
   }, []);
 
   const unmuteAudio = useCallback(() => {
+    const pc = pcRef.current;
+    if (pc) {
+      pc.getSenders().forEach((sender) => {
+        if (sender.track && sender.track.kind === "audio") sender.track.enabled = true;
+      });
+    }
     localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = true; });
     setMuted(false);
   }, []);

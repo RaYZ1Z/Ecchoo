@@ -1,21 +1,6 @@
 import { useRef, useEffect, useCallback } from "react";
 import { useCall } from "../contexts/CallContext";
 
-const overlayStyles = `
-@keyframes callFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes callSlideUp {
-  from { opacity: 0; transform: translateY(30px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes callPulseAvatar {
-  0%, 100% { transform: scale(1); opacity: 0.7; }
-  50% { transform: scale(1.08); opacity: 1; }
-}
-`;
-
 function formatDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -68,6 +53,27 @@ function PhoneOffIcon() {
   );
 }
 
+function SoundWavesBg() {
+  return (
+    <svg
+      viewBox="0 0 1440 200"
+      preserveAspectRatio="none"
+      style={{
+        position: "absolute", bottom: 0, left: 0, width: "100%", height: "30%",
+        opacity: 0.04, pointerEvents: "none"
+      }}
+    >
+      <path d="M0,100 C360,40 720,160 1080,100 C1260,70 1380,130 1440,100 L1440,200 L0,200Z" fill="var(--echo-accent)">
+        <animate attributeName="d" dur="6s" repeatCount="indefinite" values="
+          M0,100 C360,40 720,160 1080,100 C1260,70 1380,130 1440,100 L1440,200 L0,200Z;
+          M0,100 C360,150 720,50 1080,100 C1260,130 1380,80 1440,100 L1440,200 L0,200Z;
+          M0,100 C360,40 720,160 1080,100 C1260,70 1380,130 1440,100 L1440,200 L0,200Z"
+        />
+      </path>
+    </svg>
+  );
+}
+
 export default function ActiveCallOverlay() {
   const {
     callState, callInfo,
@@ -97,16 +103,16 @@ export default function ActiveCallOverlay() {
 
   useEffect(() => {
     if (!remoteStream) return;
-    console.log("[CallOverlay] remoteStream updated, tracks:", remoteStream.getTracks().map(t => t.kind));
-    if (isVideo && remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-      remoteVideoRef.current.volume = 1;
-      remoteVideoRef.current.play().catch(() => {});
-    }
-    if (!isVideo && remoteAudioRef.current) {
+    if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = remoteStream;
       remoteAudioRef.current.volume = 1;
       remoteAudioRef.current.play().catch(() => {});
+    }
+    if (isVideo && remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.muted = true;
+      remoteVideoRef.current.volume = 1;
+      remoteVideoRef.current.play().catch(() => {});
     }
   }, [remoteStream, isVideo]);
 
@@ -116,27 +122,33 @@ export default function ActiveCallOverlay() {
 
   return (
     <>
-      <style>{overlayStyles}</style>
-      {/* Always-mounted audio element for remote sound (voice & video calls) */}
       <audio ref={attachRemoteAudio} autoPlay style={{ position: "absolute", width: 0, height: 0, opacity: 0, pointerEvents: "none" }} />
       <div style={{
         position: "fixed", inset: 0, zIndex: 9998,
-        background: "linear-gradient(180deg, #0f172a 0%, #1e293b 100%)",
+        background: "linear-gradient(180deg, var(--echo-bg-deep) 0%, var(--echo-bg) 50%, var(--echo-bg-raised) 100%)",
         display: "flex", flexDirection: "column",
-        animation: "callFadeIn 0.3s ease-out"
+        animation: "echo-call-fade-in 0.3s ease-out",
+        overflow: "hidden"
       }}>
+        <SoundWavesBg />
+
         {/* Header */}
         <div style={{
           padding: "1rem 1.5rem",
           display: "flex", alignItems: "center", justifyContent: "center",
           flexDirection: "column", gap: "0.25rem",
-          background: "rgba(15,23,42,0.6)",
-          borderBottom: "1px solid rgba(148,163,184,0.1)"
+          background: "var(--echo-glass)",
+          backdropFilter: "blur(16px)",
+          borderBottom: "1px solid var(--echo-border)",
+          position: "relative", zIndex: 1
         }}>
-          <span style={{ fontWeight: 700, fontSize: "1.15rem", color: "#f1f5f9" }}>
+          <span style={{ fontWeight: 700, fontSize: "1.15rem", color: "var(--echo-text)" }}>
             {remoteName}
           </span>
-          <span style={{ fontSize: "0.85rem", color: callState === "connected" ? "#34d399" : "#94a3b8" }}>
+          <span style={{
+            fontSize: "0.85rem",
+            color: callState === "connected" ? "var(--echo-online)" : "var(--echo-text-secondary)"
+          }}>
             {callState === "calling" ? "Подключение..." : formatDuration(callDuration)}
           </span>
         </div>
@@ -157,19 +169,51 @@ export default function ActiveCallOverlay() {
           ) : (
             <div style={{
               display: "flex", flexDirection: "column",
-              alignItems: "center", gap: "1.25rem",
-              animation: "callPulseAvatar 3s ease-in-out infinite"
+              alignItems: "center", gap: "1.5rem",
+              animation: "echo-avatar-pulse 3s ease-in-out infinite"
             }}>
-              <div style={{
-                width: 120, height: 120, borderRadius: "50%",
-                background: "linear-gradient(135deg, rgba(59,130,246,0.3), rgba(139,92,246,0.3))",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: "3rem", fontWeight: 700, color: "#e2e8f0",
-                border: "3px solid rgba(148,163,184,0.2)"
-              }}>
-                {initial}
+              <div style={{ position: "relative" }}>
+                {/* Echo rings around avatar */}
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    style={{
+                      position: "absolute",
+                      inset: -16 - i * 14,
+                      borderRadius: "50%",
+                      border: `1px solid rgba(var(--echo-accent-rgb), ${0.12 - i * 0.03})`,
+                      animation: `echo-ring-expand 4s ease-out infinite ${i * 1.2}s`
+                    }}
+                  />
+                ))}
+                <div style={{
+                  width: 120, height: 120, borderRadius: "50%",
+                  background: "linear-gradient(135deg, rgba(var(--echo-accent-rgb), 0.15), rgba(99,102,241,0.15))",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: "3rem", fontWeight: 700, color: "var(--echo-text)",
+                  border: "2px solid var(--echo-border-accent)",
+                  boxShadow: "var(--echo-glow-strong)"
+                }}>
+                  {initial}
+                </div>
               </div>
-              <span style={{ color: "#94a3b8", fontSize: "0.9rem" }}>
+              {/* Sound wave bars */}
+              <div style={{ display: "flex", gap: 3, alignItems: "center", height: 24 }}>
+                {[0.2, 0.5, 0.8, 1, 0.7, 0.4, 0.6, 0.9, 0.5, 0.3].map((delay, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: 3,
+                      height: "100%",
+                      borderRadius: 2,
+                      background: `rgba(var(--echo-accent-rgb), ${0.3 + delay * 0.3})`,
+                      animation: `echo-sound-bar ${0.6 + delay * 0.4}s ease-in-out infinite ${delay * 0.15}s`,
+                      transformOrigin: "center"
+                    }}
+                  />
+                ))}
+              </div>
+              <span style={{ color: "var(--echo-text-secondary)", fontSize: "0.88rem" }}>
                 {isVideo ? "Видео..." : "Голосовой звонок"}
               </span>
             </div>
@@ -179,11 +223,12 @@ export default function ActiveCallOverlay() {
           {isVideo && localStream && (
             <div style={{
               position: "absolute", bottom: 110, right: "1.25rem",
-              width: 140, height: 105, borderRadius: "14px",
-              overflow: "hidden", border: "2px solid rgba(148,163,184,0.25)",
-              background: "#1e293b",
-              boxShadow: "0 8px 30px rgba(0,0,0,0.4)",
-              animation: "callSlideUp 0.4s ease-out"
+              width: 140, height: 105, borderRadius: "var(--echo-radius)",
+              overflow: "hidden",
+              border: "1px solid var(--echo-border-accent)",
+              background: "var(--echo-bg)",
+              boxShadow: "var(--echo-shadow), var(--echo-glow)",
+              animation: "echo-call-slide-up 0.4s ease-out"
             }}>
               <video
                 ref={localVideoRef} autoPlay playsInline muted
@@ -193,8 +238,9 @@ export default function ActiveCallOverlay() {
                 <div style={{
                   position: "absolute", inset: 0,
                   background: "rgba(0,0,0,0.7)",
+                  backdropFilter: "blur(8px)",
                   display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "0.75rem", color: "#94a3b8"
+                  fontSize: "0.75rem", color: "var(--echo-text-secondary)"
                 }}>
                   Камера выкл.
                 </div>
@@ -207,15 +253,17 @@ export default function ActiveCallOverlay() {
         <div style={{
           padding: "1.25rem 1rem 2rem",
           display: "flex", justifyContent: "center", gap: "1.5rem",
-          background: "rgba(15,23,42,0.8)",
-          borderTop: "1px solid rgba(148,163,184,0.1)",
-          animation: "callSlideUp 0.35s ease-out"
+          background: "var(--echo-glass)",
+          backdropFilter: "blur(16px)",
+          borderTop: "1px solid var(--echo-border)",
+          animation: "echo-call-slide-up 0.35s ease-out",
+          position: "relative", zIndex: 1
         }}>
           <ControlButton
             icon={<MicIcon off={muted} />}
             label={muted ? "Вкл. микр." : "Микрофон"}
             active={!muted}
-            onClick={muted ? unmuteAudio : muteAudio}
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); (muted ? unmuteAudio : muteAudio)(); }}
           />
           {isVideo && (
             <ControlButton
@@ -242,15 +290,16 @@ function ControlButton({ icon, label, active, danger, onClick }: {
   label: string;
   active?: boolean;
   danger?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
 }) {
   const bg = danger
     ? "linear-gradient(135deg, #ef4444, #dc2626)"
     : active !== false
-      ? "rgba(148,163,184,0.15)"
-      : "rgba(239,68,68,0.2)";
-  const color = danger ? "#fff" : active !== false ? "#e2e8f0" : "#fca5a5";
-  const shadow = danger ? "0 4px 20px rgba(239,68,68,0.35)" : "none";
+      ? "var(--echo-glass)"
+      : "var(--echo-error-dim)";
+  const color = danger ? "#fff" : active !== false ? "var(--echo-text)" : "#fca5a5";
+  const shadow = danger ? "0 4px 24px rgba(239,68,68,0.3)" : active !== false ? "var(--echo-glow)" : "none";
+  const borderColor = danger ? "transparent" : active !== false ? "var(--echo-glass-border)" : "rgba(248,113,113,0.15)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.4rem" }}>
@@ -261,8 +310,9 @@ function ControlButton({ icon, label, active, danger, onClick }: {
           width: danger ? 58 : 52,
           height: danger ? 58 : 52,
           borderRadius: "50%",
-          border: "none",
+          border: `1px solid ${borderColor}`,
           background: bg,
+          backdropFilter: danger ? "none" : "blur(12px)",
           color,
           cursor: "pointer",
           display: "flex",
@@ -274,7 +324,7 @@ function ControlButton({ icon, label, active, danger, onClick }: {
       >
         {icon}
       </button>
-      <span style={{ fontSize: "0.7rem", color: "#64748b" }}>{label}</span>
+      <span style={{ fontSize: "0.7rem", color: "var(--echo-text-muted)" }}>{label}</span>
     </div>
   );
 }

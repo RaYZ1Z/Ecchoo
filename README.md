@@ -1,105 +1,164 @@
-## Echoo — полнофункциональный веб-мессенджер
+# Echoo — веб-мессенджер
 
-Echoo — production-ready решение для защищенного обмена сообщениями в реальном времени. Проект включает в себя:
+Полнофункциональный мессенджер с чатами в реальном времени, голосовыми и видеозвонками (WebRTC), обменом файлами и современным UI в стиле «эхо» (glassmorphism).
 
-- **Backend**: FastAPI, SQLAlchemy 2.0 (async), PostgreSQL, Redis, Alembic, JWT-аутентификация
-- **Realtime**: WebSocket + Redis Pub/Sub для масштабирования и синхронизации статусов
-- **Frontend**: React + Vite + TypeScript, Zustand, React Query, адаптивный UI
-- **Инфраструктура**: Docker, docker-compose, Nginx (reverse proxy + WebSocket), логирование, CORS
+## Стек
 
-### Структура проекта
+| Часть | Технологии |
+|-------|-------------|
+| **Backend** | FastAPI, SQLAlchemy 2.0 (async), PostgreSQL, Redis, Alembic, JWT |
+| **Realtime** | WebSocket (чаты, статусы, сигнализация звонков), Redis Pub/Sub |
+| **Звонки** | WebRTC (STUN/TURN), сигнализация через WebSocket |
+| **Frontend** | React 18, Vite 5, TypeScript, Zustand, React Query |
+| **Инфраструктура** | Docker, docker-compose, Nginx (reverse proxy, WebSocket, статика) |
+
+## Структура проекта
 
 ```
-backend/      # FastAPI-приложение и Alembic миграции
-frontend/     # Vite + React SPA клиент
-nginx/        # Dockerfile и конфиг прокси
-docker-compose.yml
+Echoo/
+├── backend/           # FastAPI: API, WebSocket, WebRTC-сигнализация, медиа
+│   ├── app/
+│   │   ├── api/       # REST и WebSocket-эндпоинты
+│   │   ├── core/      # config, security, events
+│   │   ├── models/    # SQLAlchemy
+│   │   ├── schemas/   # Pydantic
+│   │   ├── services/  # бизнес-логика
+│   │   └── websocket/ # call manager
+│   ├── alembic/       # миграции БД
+│   ├── requirements.txt
+│   ├── .env.example
+│   └── Dockerfile
+├── frontend/          # Vite + React SPA
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   └── ...
+│   ├── package.json
+│   └── Dockerfile     # multi-stage: build → nginx
+├── nginx/             # конфиг и Dockerfile для reverse proxy
+├── docker-compose.yml
+└── README.md
 ```
 
-### Быстрый старт (Docker)
+## Быстрый старт (Docker)
 
-1. Скопируйте `.env.example` в `.env` при необходимости и измените секреты.
-2. Запустите сервисы:
+1. **Переменные окружения**  
+   В корне или в `backend/` скопируйте `backend/.env.example` в `backend/.env` и при необходимости измените секреты (JWT, пароль БД).
+
+2. **Внешняя сеть (для продакшена)**  
+   Если используете домен/Let's Encrypt, создайте сеть:
    ```bash
-   docker-compose up --build
+   docker network create web
    ```
-3. После запуска:
-   - Backend доступен на `http://localhost:8080/api`
-   - WebSocket — `ws://localhost:8080/ws`
-   - Frontend — `http://localhost:8080`
+   Иначе закомментируйте в `docker-compose.yml` секцию `networks.web` и привязку nginx к ней.
 
-Docker-compose автоматически поднимает PostgreSQL и Redis, применяет миграции и запускает FastAPI за Nginx.
+3. **Запуск**
+   ```bash
+   docker-compose up --build -d
+   ```
 
-### Режим разработки
+4. **Доступ**
+   - Сайт: **http://localhost** (порт 80)
+   - API: **http://localhost/api/**
+   - WebSocket: **ws://localhost/ws**
+   - Медиа (аватары, файлы): **http://localhost/media/**
 
-**Backend**
+Nginx отдаёт фронт из volume и проксирует `/api/` и `/ws` на backend. PostgreSQL и Redis поднимаются автоматически, миграции применяются при старте backend.
+
+## Режим разработки
+
+### Backend
+
 ```bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate  # или .venv\Scripts\activate в Windows
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate    # Linux/macOS
 pip install -r requirements.txt
 cp .env.example .env
+# В .env для локальной БД: DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/echoo
+# и REDIS_URL=redis://localhost:6379/0 при локальных PostgreSQL/Redis
 alembic upgrade head
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-**Frontend**
+API будет на **http://localhost:8000**, WebSocket — **ws://localhost:8000/ws**.
+
+### Frontend
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Vite dev-сервер проксирует API и WebSocket на `localhost:8000`, поэтому достаточно держать backend в режиме dev.
 
-### Основные возможности
+Vite запустит dev-сервер (обычно **http://localhost:5173**). В `vite.config` можно настроить proxy для `/api` и `/ws` на backend (например, на `http://localhost:8000`), чтобы не трогать CORS при разработке.
 
-- Регистрация, вход, refresh/ logout
-- Защищённые REST и WebSocket маршруты (JWT)
-- Профиль пользователя, загрузка аватара, bio, online/offline + last seen
-- Приватные чаты 1:1, создание по username, список диалогов
-- История сообщений (пагинация), статусы `sent/delivered/read`, счётчики непрочитанных
-- Реактивный UI: отправка сообщений через WS, уведомления о доставке/прочтении, переключение чатов
-- Масштабируемая WebSocket архитектура через Redis Pub/Sub
+- **Сборка статики:** `npm run build` → выход в `frontend/dist/`.
+- **Превью билда:** `npm run preview`.
 
-### Сервисы и переменные окружения
+## Возможности
 
-| Переменная | Назначение | Значение по умолчанию |
+- **Аутентификация:** регистрация, вход, refresh-токены, выход.
+- **Профиль:** имя, био, аватар (загрузка файла), онлайн/офлайн, last seen.
+- **Чаты:** приватные диалоги 1:1, создание по username, список с превью последнего сообщения (в т.ч. голос/видео/файл).
+- **Сообщения:** текст, голосовые, видеозаметки, файлы; пагинация истории; статусы sent/delivered/read; счётчики непрочитанных.
+- **Realtime:** доставка и прочтение через WebSocket; синхронизация онлайн через Redis Pub/Sub.
+- **Звонки:** голосовые и видеозвонки по WebRTC; сигнализация через WebSocket; опционально TURN для сложных сетей.
+- **Безопасность:** bcrypt для паролей; JWT с раздельными access/refresh; санитизация текста (bleach); лимиты размеров вложений; CORS.
+
+## Переменные окружения (backend)
+
+| Переменная | Назначение | По умолчанию / пример |
 |------------|------------|------------------------|
-| `DATABASE_URL` | строка подключения к PostgreSQL | `postgresql+asyncpg://echoo:echoo@db:5432/echoo` |
+| `DATABASE_URL` | Подключение к PostgreSQL (asyncpg) | `postgresql+asyncpg://echoo:echoo@db:5432/echoo` |
 | `REDIS_URL` | URL Redis | `redis://redis:6379/0` |
-| `JWT_SECRET_KEY` | секрет access токена | `change-me-access` |
-| `JWT_REFRESH_SECRET_KEY` | секрет refresh токена | `change-me-refresh` |
-| `CORS_ORIGINS` | доверенные Origin | `http://localhost:8080` |
+| `JWT_SECRET_KEY` | Секрет access-токена | **Обязательно сменить в проде** |
+| `JWT_REFRESH_SECRET_KEY` | Секрет refresh-токена | **Обязательно сменить в проде** |
+| `CORS_ORIGINS` | Разрешённые origins (через запятую или JSON-массив) | `http://localhost:5173,http://localhost` |
+| `STUN_URL` | STUN-сервер для WebRTC | `stun:stun.l.google.com:19302` |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | TURN (опционально) | — |
 
-### Миграции
+В docker-compose для backend можно передать `CORS_ORIGINS` в виде JSON-массива строк; в `.env` обычно задают строкой через запятую.
 
-Alembic настроен на автоматическое применение миграций при старте контейнера. Для ручного запуска:
-```bash
-cd backend
-alembic revision --autogenerate -m "description"
-alembic upgrade head
-```
+## Миграции БД
 
-### Тестирование
+- В Docker миграции применяются при старте backend (`start.sh` → `alembic upgrade head`).
+- Локально:
+  ```bash
+  cd backend
+  alembic upgrade head
+  ```
+- Новая миграция:
+  ```bash
+  alembic revision --autogenerate -m "описание"
+  alembic upgrade head
+  ```
 
-- Unit/интеграционные тесты можно писать с использованием `httpx.AsyncClient` и тестового Redis/PostgreSQL.
-- Для фронтенда предусмотрена инфраструктура для React Testing Library.
+## Сборка фронта и обновление в Docker
 
-### Безопасность и лучшие практики
+После изменений во фронте:
 
-- Хранение хэшей паролей через `passlib[bcrypt]`
-- JWT с раздельными секретами и сроками жизни, refresh-токены хранятся в БД
-- Ограничение размеров вложений, sanitizer для сообщений (bleach)
-- CORS, rate-friendly настройки Nginx, журналирование FastAPI/Uvicorn
+1. Собрать статику: в `frontend/` выполнить `npm run build`.
+2. Пересобрать образ и обновить контейнеры:
+   ```bash
+   docker-compose build frontend
+   docker-compose up -d frontend nginx
+   ```
+   Контейнер `frontend` копирует собранные файлы в volume `frontend_static`, откуда их раздаёт nginx. После обновления фронта достаточно перезапустить контейнеры, которые используют этот volume.
 
-### Дополнительно
+## WebSocket-протокол (кратко)
 
-- Все статики (аватары) доступны по `/media/*` (Volume, Nginx alias)
-- Состояние online хранится в Redis с TTL, last_seen обновляется при отключении WS
-- WebSocket протокол:
-  - `subscribe` / `unsubscribe`
-  - `message` — отправка
-  - `read` — отметка сообщений
-  - Серверные события: `message`, `status`, `presence`
+- **Клиент:** `subscribe` / `unsubscribe` (чат), `message` (отправка), `read` (прочитано), сигналы звонков (offer/answer/ice).
+- **Сервер:** события `message`, `status`, `presence`, а также события звонков для WebRTC.
 
-Проект готов к деплою в контейнеризированной среде и легко масштабируется (горизонтальное масштабирование backend с общим Redis). Удачного использования!
+## Безопасность и практики
+
+- Пароли хранятся в виде хэшей (passlib/bcrypt).
+- JWT с разными секретами и сроками жизни; refresh-токены в БД.
+- Ограничение размера загружаемых файлов; санитизация текста сообщений.
+- CORS, таймауты и лимиты в Nginx; логирование со стороны приложения и сервера.
+
+## Лицензия и использование
+
+Проект готов к развёртыванию в контейнерах; backend можно масштабировать горизонтально за счёт общего Redis (Pub/Sub и сессии). Для продакшена обязательно смените JWT-секреты и настройте TURN при необходимости (NAT/корпоративные сети).

@@ -270,6 +270,22 @@ export const sendVoiceMessage = async (
   return data;
 };
 
+export const sendVideoNoteMessage = async (
+  chatId: number,
+  blob: Blob,
+  durationSec: number
+): Promise<MessageWithStatus> => {
+  const formData = new FormData();
+  formData.append("file", blob, "video_note.webm");
+  formData.append("duration", String(durationSec));
+  const { data } = await api.post<MessageWithStatus>(
+    `/chats/${chatId}/messages/video_note/upload`,
+    formData,
+    { timeout: 90000 }
+  );
+  return data;
+};
+
 export const getUnreadCounts = async (): Promise<UnreadCountResponse> => {
   const { data } = await api.get<UnreadCountResponse>("/users/me/unread");
   return data;
@@ -279,3 +295,4 @@ export const getUserStatus = async (userId: number): Promise<{ online: boolean; 
   const { data } = await api.get<{ online: boolean; last_seen: string | null }>(`/users/${userId}/status`);
   return data;
 };
+

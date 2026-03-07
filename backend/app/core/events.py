@@ -52,6 +52,7 @@ async def _listen_pubsub(app: FastAPI) -> None:
 async def on_startup(app: FastAPI) -> None:
     (Path(settings.media_root) / settings.avatar_upload_dir).mkdir(parents=True, exist_ok=True)
     (Path(settings.media_root) / settings.file_upload_dir).mkdir(parents=True, exist_ok=True)
+    (Path(settings.media_root) / settings.video_note_upload_dir).mkdir(parents=True, exist_ok=True)
     redis = await init_redis()
     app.state.redis = redis
     app.state.ws_manager = ConnectionManager()

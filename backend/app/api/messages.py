@@ -118,6 +118,77 @@ async def send_voice_message(
     return message_schema
 
 
+@router.post("/{chat_id}/messages/video_note/upload", response_model=MessageWithStatus)
+async def send_video_note_message(
+    chat_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    duration: int = Form(0),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    filename_lower = (file.filename or "").lower()
+    is_video = (
+        (file.content_type and file.content_type.startswith("video/"))
+        or filename_lower.endswith(".webm")
+        or filename_lower.endswith(".mp4")
+    )
+    if not is_video:
+        raise HTTPException(status_code=422, detail="Invalid video file")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="Empty video file")
+    if len(data) > settings.video_note_max_size:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Video note too large (max {settings.video_note_max_size // (1024 * 1024)} MB)",
+        )
+    ext = Path(file.filename or "").suffix or ".webm"
+    if ext and not ext.startswith("."):
+        ext = f".{ext}"
+    filename = f"{uuid.uuid4().hex}{ext}"
+    media_path = Path(settings.media_root) / settings.video_note_upload_dir
+    media_path.mkdir(parents=True, exist_ok=True)
+    destination = media_path / filename
+    async with aiofiles.open(destination, "wb") as buffer:
+        await buffer.write(data)
+    url = f"/media/{settings.video_note_upload_dir}/{filename}"
+    content = json.dumps({"type": "video_note", "url": url, "duration": max(0, duration)})
+    message_service = MessageService(session)
+    chat_repo = ChatRepository(session)
+    status_service = StatusService(request.app.state.redis, session)
+    payload = MessageCreate(chat_id=chat_id, content=content)
+    message_schema = await message_service.send_message(current_user.id, payload)
+    await session.commit()
+
+    manager: ConnectionManager = request.app.state.ws_manager
+    message_event = {
+        "type": "message",
+        "chat_id": chat_id,
+        "message": message_schema.model_dump(mode="json"),
+    }
+    await manager.broadcast_to_chat(chat_id, message_event)
+    await publish_event(request.app, message_event)
+
+    members = await chat_repo.get_chat_members(chat_id)
+    delivered_to = [m for m in members if m != current_user.id and await status_service.is_online(m)]
+    if delivered_to:
+        for member_id in delivered_to:
+            await message_service.mark_delivered([message_schema.id], member_id)
+        await session.commit()
+        delivery_event = {
+            "type": "status",
+            "status": "delivered",
+            "chat_id": chat_id,
+            "message_ids": [message_schema.id],
+            "user_ids": delivered_to,
+        }
+        await manager.broadcast_to_chat(chat_id, delivery_event)
+        await publish_event(request.app, delivery_event)
+
+    return message_schema
+
+
 @router.post("/{chat_id}/messages/file", response_model=MessageWithStatus)
 async def send_file_message(
     chat_id: int,
@@ -201,3 +272,4 @@ async def delete_message(
     if not deleted:
         raise HTTPException(status_code=404, detail="Message not found")
     return {"deleted": True}
+

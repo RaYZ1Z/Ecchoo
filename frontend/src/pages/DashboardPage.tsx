@@ -22,6 +22,7 @@ import {
   searchUsers,
   sendFileMessage as apiSendFileMessage,
   sendVoiceMessage as apiSendVoiceMessage,
+  sendVideoNoteMessage as apiSendVideoNoteMessage,
   updateProfile,
   uploadAvatar
 } from "../services/api";
@@ -294,6 +295,41 @@ const DashboardPage = () => {
     }
   };
 
+  const VIDEO_NOTE_MAX_PER_MINUTE = 5;
+  const videoNoteSentAtRef = useRef<number[]>([]);
+  const [videoNoteRateLimitReached, setVideoNoteRateLimitReached] = useState(false);
+
+  const updateVideoNoteRateLimit = useCallback(() => {
+    const now = Date.now();
+    const oneMinuteAgo = now - 60_000;
+    videoNoteSentAtRef.current = videoNoteSentAtRef.current.filter((t) => t > oneMinuteAgo);
+    setVideoNoteRateLimitReached(videoNoteSentAtRef.current.length >= VIDEO_NOTE_MAX_PER_MINUTE);
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(updateVideoNoteRateLimit, 5000);
+    return () => clearInterval(interval);
+  }, [updateVideoNoteRateLimit]);
+
+  const handleSendVideoNote = async (blob: Blob, durationSec: number) => {
+    if (!currentChatId || !user) return;
+    if (videoNoteSentAtRef.current.length >= VIDEO_NOTE_MAX_PER_MINUTE) {
+      setError("Лимит: не более 5 видеосообщений в минуту");
+      return;
+    }
+    try {
+      const msg = await apiSendVideoNoteMessage(currentChatId, blob, durationSec);
+      videoNoteSentAtRef.current.push(Date.now());
+      updateVideoNoteRateLimit();
+      addMessage(currentChatId, msg, user.id);
+      if (!isWideLayout) {
+        setViewMode("conversation");
+      }
+    } catch {
+      setError("Не удалось отправить видеосообщение");
+    }
+  };
+
   const handleLoadMore = async () => {
     if (!currentChatId) return;
     const cursor = cursors[currentChatId];
@@ -402,12 +438,13 @@ const DashboardPage = () => {
       onClick={handleCloseChat}
       title="Закрыть чат"
       style={{
-        border: "none",
-        background: "rgba(148, 163, 184, 0.2)",
-        color: "#94a3b8",
+        border: "1px solid var(--echo-glass-border)",
+        background: "var(--echo-glass)",
+        backdropFilter: "blur(8px)",
+        color: "var(--echo-text-secondary)",
         width: 40,
         height: 40,
-        borderRadius: "12px",
+        borderRadius: "var(--echo-radius-sm)",
         cursor: "pointer",
         fontWeight: 600,
         fontSize: "1.2rem",
@@ -426,8 +463,8 @@ const DashboardPage = () => {
         onClick={() => handleTogglePin(currentChat.id, !conversationPinned)}
         style={{
           border: "none",
-          background: "rgba(37, 99, 235, 0.12)",
-          color: conversationPinned ? "#facc15" : "#60a5fa",
+          background: "var(--echo-accent-dim)",
+          color: conversationPinned ? "#fbbf24" : "var(--echo-accent)",
           padding: "0.45rem 0.85rem",
           borderRadius: "999px",
           cursor: "pointer",
@@ -447,10 +484,11 @@ const DashboardPage = () => {
       style={{
         marginBottom: "1rem",
         padding: "0.85rem 1.15rem",
-        borderRadius: "14px",
-        background: "rgba(248, 113, 113, 0.12)",
-        border: "1px solid rgba(248, 113, 113, 0.35)",
+        borderRadius: "var(--echo-radius)",
+        background: "var(--echo-error-dim)",
+        border: "1px solid rgba(248, 113, 113, 0.15)",
         color: "#fecaca",
+        backdropFilter: "blur(12px)",
         flexBasis: "100%"
       }}
     >
@@ -468,11 +506,14 @@ const DashboardPage = () => {
         display: "flex",
         flexDirection: "column",
         gap: isNarrow ? "1rem" : "1.5rem",
-        flex: sideBySide ? "none" : 1,
+        flex: sideBySide ? "1 1 0" : 1,
         width: sideBySide ? 380 : "100%",
         maxWidth: !sideBySide && isWideLayout ? 420 : undefined,
+        minWidth: sideBySide ? 380 : undefined,
         alignSelf: !sideBySide && isWideLayout ? "flex-start" : undefined,
-        flexShrink: 0
+        minHeight: 0,
+        overflowY: "auto",
+        paddingRight: "0.25rem"
       }}
     >
       <ProfileCard
@@ -484,19 +525,30 @@ const DashboardPage = () => {
       />
       <div
         style={{
-          background: "rgba(15, 23, 42, 0.85)",
-          borderRadius: isNarrow ? "16px" : "24px",
-          padding: isNarrow ? "1rem" : "1.25rem",
-          border: "1px solid rgba(148, 163, 184, 0.15)",
-          display: "flex",
-          flexDirection: "column",
-          gap: "1rem",
-          boxShadow: "0 25px 65px rgba(2, 6, 23, 0.45)"
+        background: "var(--echo-glass-strong)",
+        backdropFilter: "blur(20px)",
+        WebkitBackdropFilter: "blur(20px)",
+        borderRadius: isNarrow ? "var(--echo-radius)" : "var(--echo-radius-lg)",
+        padding: isNarrow ? "1rem" : "1.25rem",
+        border: "1px solid var(--echo-glass-border)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "1rem",
+        boxShadow: "var(--echo-shadow), var(--echo-glow)"
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 style={{ margin: 0, fontSize: "1.15rem" }}>Диалоги</h3>
-          <span style={{ fontSize: "0.82rem", color: connected ? "#34d399" : "#f87171" }}>
+          <span style={{
+            fontSize: "0.78rem",
+            color: connected ? "var(--echo-online)" : "var(--echo-error)",
+            display: "flex", alignItems: "center", gap: "0.35rem"
+          }}>
+            <span style={{
+              width: 6, height: 6, borderRadius: "50%",
+              background: connected ? "var(--echo-online)" : "var(--echo-error)",
+              boxShadow: connected ? "0 0 8px var(--echo-online-glow)" : "none"
+            }} />
             {connected ? "online" : "offline"}
           </span>
         </div>
@@ -507,13 +559,14 @@ const DashboardPage = () => {
           onChange={(event) => setSearchTerm(event.target.value)}
           style={{
             padding: "0.75rem 0.85rem",
-            borderRadius: "14px",
-            border: "1px solid rgba(148, 163, 184, 0.18)",
-            background: "rgba(15, 23, 42, 0.7)",
-            color: "#f8fafc",
-            fontSize: "0.95rem",
+            borderRadius: "var(--echo-radius)",
+            border: "1px solid var(--echo-glass-border)",
+            background: "var(--echo-glass)",
+            backdropFilter: "blur(8px)",
+            color: "var(--echo-text)",
+            fontSize: "0.92rem",
             outline: "none",
-            boxShadow: "0 12px 30px rgba(15,23,42,0.35)"
+            transition: "border-color var(--echo-transition), box-shadow var(--echo-transition)"
           }}
         />
         {searchLoading && <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Поиск...</span>}
@@ -528,8 +581,8 @@ const DashboardPage = () => {
                   alignItems: "center",
                   gap: "0.75rem",
                   padding: "0.55rem 0.75rem",
-                  background: "rgba(37, 99, 235, 0.12)",
-                  borderRadius: "14px",
+                  background: "var(--echo-accent-dim)",
+                  borderRadius: "var(--echo-radius)",
                   border: "none",
                   cursor: "pointer",
                   textAlign: "left"
@@ -542,7 +595,7 @@ const DashboardPage = () => {
                     <div style={{ fontSize: "0.75rem", color: "#94a3b8" }}>{candidate.bio}</div>
                   )}
                 </div>
-                <span style={{ fontSize: "0.75rem", color: candidate.online ? "#34d399" : "#94a3b8" }}>
+                <span style={{ fontSize: "0.75rem", color: candidate.online ? "var(--echo-online)" : "var(--echo-text-muted)" }}>
                   {candidate.online ? "Онлайн" : "Оффлайн"}
                 </span>
               </button>
@@ -584,10 +637,11 @@ const DashboardPage = () => {
           alignItems: "center",
           justifyContent: "space-between",
           padding: isNarrow ? "0 0.75rem" : "0 1rem",
-          borderBottom: "1px solid rgba(148, 163, 184, 0.15)",
+          borderBottom: "1px solid var(--echo-border)",
           gap: "1rem",
-          background: "rgba(15, 23, 42, 0.98)",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.15)"
+          background: "var(--echo-glass-strong)",
+          backdropFilter: "blur(20px)",
+          boxShadow: "var(--echo-shadow-sm)"
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
@@ -622,10 +676,10 @@ const DashboardPage = () => {
                 style={{
                   width: 40,
                   height: 40,
-                  borderRadius: "12px",
-                  border: "none",
-                  background: "rgba(34, 197, 94, 0.2)",
-                  color: "#86efac",
+                  borderRadius: "var(--echo-radius-sm)",
+                  border: "1px solid rgba(52, 211, 153, 0.15)",
+                  background: "rgba(52, 211, 153, 0.08)",
+                  color: "var(--echo-online)",
                   cursor: "pointer",
                   fontSize: "1.1rem"
                 }}
@@ -639,10 +693,10 @@ const DashboardPage = () => {
                 style={{
                   width: 40,
                   height: 40,
-                  borderRadius: "12px",
-                  border: "none",
-                  background: "rgba(59, 130, 246, 0.2)",
-                  color: "#93c5fd",
+                  borderRadius: "var(--echo-radius-sm)",
+                  border: "1px solid var(--echo-glass-border)",
+                  background: "var(--echo-accent-dim)",
+                  color: "var(--echo-accent)",
                   cursor: "pointer",
                   fontSize: "1.1rem"
                 }}
@@ -657,10 +711,10 @@ const DashboardPage = () => {
               onClick={handleLoadMore}
               style={{
                 padding: "0.5rem 0.9rem",
-                borderRadius: "10px",
-                border: "1px solid rgba(148, 163, 184, 0.25)",
-                background: "transparent",
-                color: "#60a5fa",
+                borderRadius: "var(--echo-radius-sm)",
+                border: "1px solid var(--echo-glass-border)",
+                background: "var(--echo-glass)",
+                color: "var(--echo-accent)",
                 cursor: "pointer",
                 fontSize: "0.9rem"
               }}
@@ -720,14 +774,15 @@ const DashboardPage = () => {
             width: 40,
             height: 40,
             borderRadius: "50%",
-            border: "none",
-            background: "rgba(15, 23, 42, 0.6)",
-            color: "rgba(248, 250, 252, 0.9)",
+            background: "var(--echo-glass-strong)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid var(--echo-glass-border)",
+            color: "var(--echo-accent)",
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            boxShadow: "0 4px 16px rgba(0,0,0,0.35)",
+            boxShadow: "var(--echo-shadow), var(--echo-glow)",
             zIndex: 3
           }}
         >
@@ -745,16 +800,19 @@ const DashboardPage = () => {
           minHeight: COMPOSER_H,
           padding: isNarrow ? "0.4rem 0.75rem" : "0.5rem 1rem",
           paddingBottom: "calc(0.4rem + env(safe-area-inset-bottom, 0px))",
-          borderTop: "1px solid rgba(148, 163, 184, 0.12)",
-          background: "rgba(15, 23, 42, 0.98)",
+          borderTop: "1px solid var(--echo-border)",
+          background: "var(--echo-glass-strong)",
+          backdropFilter: "blur(20px)",
           display: "flex",
           alignItems: "center"
         }}
       >
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", width: "100%" }}>
           <MessageComposer
             onSend={handleSendMessage}
             onSendVoice={handleSendVoice}
+            onSendVideoNote={handleSendVideoNote}
+            videoNoteRateLimitReached={videoNoteRateLimitReached}
             onSendFile={handleSendFile}
             disabled={!connected}
             editingMessage={editingMessage}
@@ -774,7 +832,7 @@ const DashboardPage = () => {
         left: 0,
         right: 0,
         bottom: 0,
-        background: "rgba(15, 23, 42, 0.98)",
+        background: "var(--echo-bg-deep)",
         zIndex: 10
       }}
     >
@@ -789,11 +847,12 @@ const DashboardPage = () => {
         minWidth: 0,
         minHeight: 0,
         position: "relative",
-        background: "rgba(15, 23, 42, 0.85)",
-        borderRadius: "24px",
-        border: "1px solid rgba(148, 163, 184, 0.15)",
+        background: "var(--echo-glass-strong)",
+        backdropFilter: "blur(16px)",
+        borderRadius: "var(--echo-radius-lg)",
+        border: "1px solid var(--echo-glass-border)",
         overflow: "hidden",
-        boxShadow: "0 25px 65px rgba(2, 6, 23, 0.45)"
+        boxShadow: "var(--echo-shadow-lg), var(--echo-glow)"
       }}
     >
       {conversationContent}
@@ -810,14 +869,15 @@ const DashboardPage = () => {
         transform: "translateX(-50%)",
         zIndex: 10000,
         padding: "0.75rem 1.25rem",
-        borderRadius: "12px",
-        background: "rgba(248, 113, 113, 0.15)",
-        border: "1px solid rgba(248, 113, 113, 0.35)",
+        borderRadius: "var(--echo-radius)",
+        background: "var(--echo-error-dim)",
+        backdropFilter: "blur(16px)",
+        border: "1px solid rgba(248, 113, 113, 0.15)",
         color: "#fecaca",
         display: "flex",
         alignItems: "center",
         gap: "0.75rem",
-        boxShadow: "0 4px 20px rgba(0,0,0,0.3)"
+        boxShadow: "var(--echo-shadow)"
       }}
     >
       <span>
@@ -885,3 +945,4 @@ const DashboardPage = () => {
 };
 
 export default DashboardPage;
+

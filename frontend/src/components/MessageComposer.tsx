@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
+import { useVideoRecorder } from "../hooks/useVideoRecorder";
 
 interface EditingMessage {
   id: number;
@@ -11,6 +12,8 @@ interface EditingMessage {
 interface MessageComposerProps {
   onSend: (message: string) => void;
   onSendVoice?: (blob: Blob, durationSec: number) => void;
+  onSendVideoNote?: (blob: Blob, durationSec: number) => void;
+  videoNoteRateLimitReached?: boolean;
   onSendFile?: (file: File) => void;
   disabled?: boolean;
   editingMessage?: EditingMessage | null;
@@ -32,6 +35,8 @@ const blobToBase64 = (blob: Blob): Promise<string> =>
 const MessageComposer = ({
   onSend,
   onSendVoice,
+  onSendVideoNote,
+  videoNoteRateLimitReached = false,
   onSendFile,
   disabled = false,
   editingMessage = null,
@@ -40,6 +45,7 @@ const MessageComposer = ({
 }: MessageComposerProps) => {
   const [message, setMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
 
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -75,6 +81,32 @@ const MessageComposer = ({
     onResult: handleVoiceResult
   });
 
+  const handleVideoNoteResult = useCallback(
+    (blob: Blob, durationSec: number) => {
+      if (onSendVideoNote) onSendVideoNote(blob, durationSec);
+    },
+    [onSendVideoNote]
+  );
+
+  const {
+    isRecording: isRecordingVideo,
+    duration: videoDuration,
+    durationFormatted: videoDurationFormatted,
+    previewStream,
+    maxDurationSec: videoMaxDurationSec,
+    start: startVideo,
+    stop: stopVideo,
+    cancel: cancelVideo
+  } = useVideoRecorder({
+    onResult: handleVideoNoteResult
+  });
+
+  useEffect(() => {
+    if (videoPreviewRef.current && previewStream) {
+      videoPreviewRef.current.srcObject = previewStream;
+    }
+  }, [previewStream]);
+
   useEffect(() => {
     if (editingMessage) {
       setMessage(editingMessage.content);
@@ -85,6 +117,7 @@ const MessageComposer = ({
 
   const isEditing = Boolean(editingMessage);
   const canUseVoice = !isEditing && !disabled;
+  const canUseVideoNote = !isEditing && !disabled && !videoNoteRateLimitReached;
   const canAttach = !isEditing && !disabled && Boolean(onSendFile);
 
   const handleSubmit = (event: FormEvent) => {
@@ -101,6 +134,104 @@ const MessageComposer = ({
     }
   };
 
+  /* ── Video recording UI ── */
+  if (isRecordingVideo) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "1.25rem",
+          background: "var(--echo-glass-strong)",
+          backdropFilter: "blur(20px)",
+          borderRadius: "var(--echo-radius-lg)",
+          padding: "1rem 1.15rem",
+          minWidth: 0,
+          border: "1px solid var(--echo-border-accent)",
+          boxShadow: "var(--echo-shadow), var(--echo-glow)"
+        }}
+      >
+        <div
+          style={{
+            width: 140,
+            height: 140,
+            borderRadius: "50%",
+            overflow: "hidden",
+            background: "var(--echo-bg-deep)",
+            border: "3px solid rgba(var(--echo-accent-rgb), 0.4)",
+            flexShrink: 0,
+            position: "relative",
+            animation: "echo-pulse 2s ease-in-out infinite"
+          }}
+        >
+          <video
+            ref={videoPreviewRef}
+            autoPlay
+            playsInline
+            muted
+            style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              bottom: 4,
+              left: "50%",
+              transform: "translateX(-50%)",
+              background: "rgba(0,0,0,0.65)",
+              backdropFilter: "blur(4px)",
+              borderRadius: 8,
+              padding: "0.2rem 0.5rem",
+              fontSize: "0.72rem",
+              color: "var(--echo-text)",
+              fontWeight: 600
+            }}
+          >
+            {videoDurationFormatted} / {Math.floor(videoMaxDurationSec / 60)}:00
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          <span style={{ color: "var(--echo-text-secondary)", fontSize: "0.82rem" }}>Видеосообщение</span>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button
+              type="button"
+              onClick={cancelVideo}
+              style={{
+                padding: "0.5rem 1rem",
+                borderRadius: "var(--echo-radius)",
+                border: "1px solid var(--echo-border)",
+                background: "transparent",
+                color: "var(--echo-text-secondary)",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: "0.88rem"
+              }}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              onClick={stopVideo}
+              style={{
+                padding: "0.5rem 1rem",
+                borderRadius: "var(--echo-radius)",
+                border: "none",
+                background: "var(--echo-accent-button)",
+                color: "#fff",
+                fontWeight: 600,
+                cursor: "pointer",
+                fontSize: "0.88rem",
+                boxShadow: "var(--echo-glow-accent)"
+              }}
+            >
+              Отправить
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Voice recording UI ── */
   if (isRecording) {
     return (
       <div
@@ -108,24 +239,33 @@ const MessageComposer = ({
           display: "flex",
           alignItems: "center",
           gap: "0.6rem",
-          background: "rgba(15, 23, 42, 0.88)",
-          borderRadius: "20px",
+          background: "var(--echo-glass-strong)",
+          backdropFilter: "blur(20px)",
+          borderRadius: "var(--echo-radius-lg)",
           padding: "0.6rem 0.75rem",
           minWidth: 0,
-          border: "1px solid rgba(248, 113, 113, 0.4)",
-          boxShadow: "0 18px 38px rgba(2, 6, 23, 0.45)"
+          border: "1px solid rgba(248,113,113,0.2)",
+          boxShadow: "var(--echo-shadow)"
         }}
       >
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            background: "#f87171",
-            animation: "pulse 1s ease-in-out infinite"
-          }}
-        />
-        <span style={{ color: "#f87171", fontSize: "0.95rem", fontWeight: 600 }}>
+        {/* Sound wave bars */}
+        <div style={{ display: "flex", gap: 2, alignItems: "center", height: 20, padding: "0 0.25rem" }}>
+          {[0.3, 0.6, 1, 0.7, 0.4, 0.8, 0.5].map((d, i) => (
+            <div
+              key={i}
+              style={{
+                width: 3,
+                height: "100%",
+                borderRadius: 2,
+                background: "var(--echo-error)",
+                animation: `echo-sound-bar ${0.5 + d * 0.4}s ease-in-out infinite ${d * 0.1}s`,
+                transformOrigin: "center",
+                opacity: 0.7
+              }}
+            />
+          ))}
+        </div>
+        <span style={{ color: "var(--echo-error)", fontSize: "0.92rem", fontWeight: 600 }}>
           {durationFormatted}
         </span>
         <button
@@ -133,10 +273,10 @@ const MessageComposer = ({
           onClick={cancel}
           style={{
             padding: "0.5rem 1rem",
-            borderRadius: "14px",
-            border: "1px solid rgba(148, 163, 184, 0.3)",
+            borderRadius: "var(--echo-radius)",
+            border: "1px solid var(--echo-border)",
             background: "transparent",
-            color: "#94a3b8",
+            color: "var(--echo-text-secondary)",
             fontWeight: 600,
             cursor: "pointer"
           }}
@@ -148,12 +288,13 @@ const MessageComposer = ({
           onClick={stop}
           style={{
             padding: "0.5rem 1rem",
-            borderRadius: "14px",
+            borderRadius: "var(--echo-radius)",
             border: "none",
-            background: "linear-gradient(135deg, #38bdf8, #2563eb)",
-            color: "#f8fafc",
+            background: "var(--echo-accent-button)",
+            color: "#fff",
             fontWeight: 600,
-            cursor: "pointer"
+            cursor: "pointer",
+            boxShadow: "var(--echo-glow-accent)"
           }}
         >
           Отправить
@@ -162,8 +303,22 @@ const MessageComposer = ({
     );
   }
 
+  /* ── Normal composer ── */
   const hasText = message.trim().length > 0;
   const showSendButton = isEditing || hasText;
+
+  const iconBtnStyle = {
+    padding: "0.6rem",
+    borderRadius: "var(--echo-radius)",
+    border: "1px solid var(--echo-glass-border)",
+    cursor: "pointer" as const,
+    display: "flex" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    flexShrink: 0,
+    backdropFilter: "blur(8px)",
+    transition: "all var(--echo-transition)"
+  };
 
   return (
     <form
@@ -171,13 +326,16 @@ const MessageComposer = ({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: "0.6rem",
-        background: "rgba(15, 23, 42, 0.88)",
-        borderRadius: "20px",
-        padding: "0.6rem 0.75rem",
+        gap: "0.5rem",
+        background: "var(--echo-glass-strong)",
+        backdropFilter: "blur(20px)",
+        WebkitBackdropFilter: "blur(20px)",
+        borderRadius: "var(--echo-radius-lg)",
+        padding: "0.55rem 0.7rem",
         minWidth: 0,
-        border: "1px solid rgba(148, 163, 184, 0.18)",
-        boxShadow: "0 18px 38px rgba(2, 6, 23, 0.45)"
+        width: "100%",
+        border: "1px solid var(--echo-glass-border)",
+        boxShadow: "var(--echo-shadow), var(--echo-glow)"
       }}
     >
       {canAttach && (
@@ -193,20 +351,9 @@ const MessageComposer = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             title="Прикрепить файл"
-            style={{
-              padding: "0.65rem",
-              borderRadius: "16px",
-              border: "1px solid rgba(148, 163, 184, 0.2)",
-              background: "rgba(148, 163, 184, 0.12)",
-              color: "#94a3b8",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0
-            }}
+            style={{ ...iconBtnStyle, background: "var(--echo-glass)", color: "var(--echo-text-secondary)" }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/>
             </svg>
           </button>
@@ -219,19 +366,19 @@ const MessageComposer = ({
         disabled={disabled}
         rows={1}
         style={{
-          flex: 1,
+          flex: "1 1 0",
           minWidth: 0,
           resize: "none",
-          background: "rgba(15, 23, 42, 0.4)",
-          borderRadius: "14px",
-          border: "1px solid rgba(148, 163, 184, 0.12)",
-          color: "#f8fafc",
-          fontSize: "1rem",
+          background: "var(--echo-glass)",
+          borderRadius: "var(--echo-radius)",
+          border: "1px solid var(--echo-glass-border)",
+          color: "var(--echo-text)",
+          fontSize: "0.95rem",
           fontFamily: "inherit",
           outline: "none",
-          padding: "0.65rem 0.75rem",
-          minHeight: "2.6rem",
-          boxShadow: "inset 0 6px 12px rgba(15, 23, 42, 0.32)"
+          padding: "0.6rem 0.75rem",
+          minHeight: "2.5rem",
+          transition: "border-color var(--echo-transition), box-shadow var(--echo-transition)"
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && isEditing) {
@@ -263,11 +410,11 @@ const MessageComposer = ({
             setMessage("");
           }}
           style={{
-            padding: "0.65rem 1rem",
-            borderRadius: "16px",
-            border: "1px solid rgba(148, 163, 184, 0.3)",
+            padding: "0.6rem 1rem",
+            borderRadius: "var(--echo-radius)",
+            border: "1px solid var(--echo-border)",
             background: "transparent",
-            color: "#94a3b8",
+            color: "var(--echo-text-secondary)",
             fontWeight: 600,
             cursor: "pointer"
           }}
@@ -281,14 +428,14 @@ const MessageComposer = ({
           disabled={disabled || (isEditing ? message.trim().length === 0 : false)}
           title={isEditing ? "Сохранить" : "Отправить"}
           style={{
-            padding: "0.65rem",
-            borderRadius: "16px",
+            padding: "0.6rem",
+            borderRadius: "var(--echo-radius)",
             border: "none",
             background:
               disabled || (isEditing && message.trim().length === 0)
-                ? "rgba(37, 99, 235, 0.3)"
-                : "linear-gradient(135deg, #38bdf8, #2563eb)",
-            color: "#f8fafc",
+                ? "rgba(var(--echo-accent-rgb), 0.1)"
+                : "var(--echo-accent-button)",
+            color: "#fff",
             cursor: disabled || (isEditing && message.trim().length === 0) ? "not-allowed" : "pointer",
             display: "flex",
             alignItems: "center",
@@ -296,8 +443,8 @@ const MessageComposer = ({
             boxShadow:
               disabled || (isEditing && message.trim().length === 0)
                 ? "none"
-                : "0 18px 32px rgba(37, 99, 235, 0.35)",
-            transition: "transform 0.1s ease"
+                : "var(--echo-glow-accent)",
+            transition: "all var(--echo-transition-fast)"
           }}
         >
           {disabled ? (
@@ -305,35 +452,40 @@ const MessageComposer = ({
           ) : isEditing ? (
             "Сохранить"
           ) : (
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
               <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
             </svg>
           )}
         </button>
       ) : (
-        canUseVoice && (
-          <button
-            type="button"
-            onClick={start}
-            title="Голосовое сообщение"
-            style={{
-              padding: "0.65rem",
-              borderRadius: "16px",
-              border: "1px solid rgba(148, 163, 184, 0.2)",
-              background: "rgba(56, 189, 248, 0.12)",
-              color: "#38bdf8",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center"
-            }}
-          >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" />
-              <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z" />
-            </svg>
-          </button>
-        )
+        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexShrink: 0 }}>
+          {canUseVoice && (
+            <button
+              type="button"
+              onClick={start}
+              title="Голосовое сообщение"
+              style={{ ...iconBtnStyle, background: "var(--echo-accent-dim)", color: "var(--echo-accent)" }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" />
+                <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z" />
+              </svg>
+            </button>
+          )}
+          {canUseVideoNote && (
+            <button
+              type="button"
+              onClick={startVideo}
+              title="Видеосообщение (кружок)"
+              aria-label="Записать видеосообщение"
+              style={{ ...iconBtnStyle, background: "rgba(129,140,248,0.1)", color: "var(--echo-accent-indigo)" }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <path d="M18 10.48V6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4.48l4 3.98v-11l-4 3.98zm-2-.79V18H4V6h12v3.69z" />
+              </svg>
+            </button>
+          )}
+        </div>
       )}
     </form>
   );

@@ -54,45 +54,35 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
     await onLogout();
   };
 
-  const baseStyles = {
-    card: {
-      background: "rgba(15, 23, 42, 0.9)",
-      borderRadius: "20px",
-      border: "1px solid rgba(148, 163, 184, 0.15)",
-      overflow: "hidden",
-      boxShadow: "0 4px 24px rgba(0,0,0,0.2)"
-    },
-    header: {
-      padding: "1rem 1.25rem",
-      display: "flex" as const,
-      alignItems: "center" as const,
-      gap: "1rem",
-      cursor: "pointer" as const,
-      borderBottom: expanded ? "1px solid rgba(148, 163, 184, 0.12)" : "none"
-    },
-    btn: {
-      padding: "0.5rem 1rem",
-      borderRadius: "10px",
-      border: "none",
-      fontWeight: 600 as const,
-      fontSize: "0.9rem",
-      cursor: "pointer" as const
-    }
-  };
-
   return (
-    <div style={baseStyles.card}>
+    <div
+      style={{
+        background: "var(--echo-glass-strong)",
+        backdropFilter: "blur(20px)",
+        WebkitBackdropFilter: "blur(20px)",
+        borderRadius: "var(--echo-radius-lg)",
+        border: "1px solid var(--echo-glass-border)",
+        overflow: "hidden",
+        boxShadow: "var(--echo-shadow), var(--echo-glow)"
+      }}
+    >
+      {/* Header */}
       <div
-        style={baseStyles.header}
+        style={{
+          padding: "1rem 1.25rem",
+          display: "flex",
+          alignItems: "center",
+          gap: "1rem",
+          cursor: "pointer",
+          borderBottom: expanded ? "1px solid var(--echo-border)" : "none",
+          transition: "background var(--echo-transition)"
+        }}
         onClick={() => setExpanded((e) => !e)}
         onKeyDown={(e) => e.key === "Enter" && setExpanded((x) => !x)}
         role="button"
         tabIndex={0}
       >
-        <div
-          style={{ position: "relative" }}
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
           <Avatar src={user.avatar_url} name={user.username} size={52} online={user.online} />
           <button
             type="button"
@@ -110,9 +100,7 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
               transition: "opacity 0.2s"
             }}
           >
-            {avatarUploading && (
-              <span style={{ color: "#fff", fontSize: "0.7rem" }}>...</span>
-            )}
+            {avatarUploading && <span style={{ color: "#fff", fontSize: "0.7rem" }}>...</span>}
           </button>
           <input
             ref={fileInputRef}
@@ -123,10 +111,10 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
           />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: "1.1rem", color: "#f8fafc" }}>{user.username}</div>
-          <div style={{ fontSize: "0.8rem", color: "#94a3b8", marginTop: "0.15rem" }}>
+          <div style={{ fontWeight: 600, fontSize: "1.1rem", color: "var(--echo-text)" }}>{user.username}</div>
+          <div style={{ fontSize: "0.8rem", color: "var(--echo-text-secondary)", marginTop: "0.15rem" }}>
             {user.online ? (
-              <span style={{ color: "#34d399" }}>● {statusLabel}</span>
+              <span style={{ color: "var(--echo-online)" }}>● {statusLabel}</span>
             ) : (
               <span>● {statusLabel}</span>
             )}
@@ -140,9 +128,14 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
           }}
           title="Редактировать профиль"
           style={{
-            ...baseStyles.btn,
-            background: "rgba(59, 130, 246, 0.2)",
-            color: "#60a5fa"
+            padding: "0.5rem 0.9rem",
+            borderRadius: "var(--echo-radius-sm)",
+            border: "1px solid var(--echo-border-accent)",
+            background: "var(--echo-accent-dim)",
+            color: "var(--echo-accent)",
+            fontWeight: 600,
+            fontSize: "0.85rem",
+            cursor: "pointer"
           }}
         >
           ⚙
@@ -150,26 +143,23 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
         <span
           style={{
             fontSize: "0.85rem",
-            color: "#64748b",
+            color: "var(--echo-text-muted)",
             transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
-            transition: "transform 0.2s"
+            transition: "transform var(--echo-transition)"
           }}
         >
           ▼
         </span>
       </div>
 
+      {/* Expanded content */}
       {expanded && (
-        <div style={{ padding: "1rem 1.25rem", borderTop: "1px solid rgba(148, 163, 184, 0.08)" }}>
-          <div style={{ fontSize: "0.8rem", color: "#94a3b8", marginBottom: "0.75rem" }}>{user.email}</div>
+        <div style={{ padding: "1rem 1.25rem", animation: "echo-fade-in 0.2s ease-out" }}>
+          <div style={{ fontSize: "0.8rem", color: "var(--echo-text-secondary)", marginBottom: "0.75rem" }}>
+            {user.email}
+          </div>
 
-          <div
-            style={{
-              display: "flex",
-              gap: "0.75rem",
-              marginBottom: "1rem"
-            }}
-          >
+          <div style={{ display: "flex", gap: "0.65rem", marginBottom: "1rem" }}>
             <StatBadge label="Чаты" value={stats.totalChats} />
             <StatBadge label="Закреп." value={stats.pinnedChats} />
             <StatBadge label="Непрочит." value={stats.unreadCount} accent />
@@ -179,11 +169,12 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
             <div
               style={{
                 padding: "0.5rem 0.75rem",
-                borderRadius: "8px",
+                borderRadius: "var(--echo-radius-sm)",
                 fontSize: "0.85rem",
                 marginBottom: "0.75rem",
-                background: error ? "rgba(239, 68, 68, 0.15)" : "rgba(34, 197, 94, 0.15)",
-                color: error ? "#fca5a5" : "#86efac"
+                background: error ? "var(--echo-error-dim)" : "rgba(52, 211, 153, 0.1)",
+                color: error ? "#fca5a5" : "#86efac",
+                border: `1px solid ${error ? "rgba(248,113,113,0.15)" : "rgba(52,211,153,0.15)"}`
               }}
             >
               {error ?? feedback}
@@ -192,8 +183,8 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
 
           <div
             style={{
-              fontSize: "0.9rem",
-              color: "#e2e8f0",
+              fontSize: "0.88rem",
+              color: "var(--echo-text)",
               lineHeight: 1.5,
               marginBottom: "1rem"
             }}
@@ -205,10 +196,15 @@ const ProfileCard = ({ user, onUpdate, onUploadAvatar, onLogout, stats }: Profil
             type="button"
             onClick={handleLogout}
             style={{
-              ...baseStyles.btn,
               width: "100%",
-              background: "rgba(239, 68, 68, 0.15)",
-              color: "#f87171"
+              padding: "0.55rem 1rem",
+              borderRadius: "var(--echo-radius-sm)",
+              border: "1px solid rgba(248,113,113,0.15)",
+              background: "var(--echo-error-dim)",
+              color: "var(--echo-error)",
+              fontWeight: 600,
+              fontSize: "0.88rem",
+              cursor: "pointer"
             }}
           >
             Выйти
@@ -232,14 +228,17 @@ const StatBadge = ({ label, value, accent }: { label: string; value: number; acc
   <div
     style={{
       flex: 1,
-      padding: "0.5rem 0.65rem",
-      borderRadius: "10px",
-      background: accent ? "rgba(248, 113, 113, 0.12)" : "rgba(59, 130, 246, 0.1)",
-      textAlign: "center" as const
+      padding: "0.5rem 0.6rem",
+      borderRadius: "var(--echo-radius-sm)",
+      background: accent ? "var(--echo-error-dim)" : "var(--echo-accent-dim)",
+      border: `1px solid ${accent ? "rgba(248,113,113,0.1)" : "var(--echo-glass-border)"}`,
+      textAlign: "center"
     }}
   >
-    <div style={{ fontSize: "1rem", fontWeight: 700, color: accent ? "#f87171" : "#60a5fa" }}>{value}</div>
-    <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>{label}</div>
+    <div style={{ fontSize: "1rem", fontWeight: 700, color: accent ? "var(--echo-error)" : "var(--echo-accent)" }}>
+      {value}
+    </div>
+    <div style={{ fontSize: "0.7rem", color: "var(--echo-text-secondary)" }}>{label}</div>
   </div>
 );
 

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     avatar_upload_dir: str = "avatars"
     file_upload_dir: str = "files"
     file_max_size: int = 25 * 1024 * 1024  # 25 MB
+    video_note_upload_dir: str = "video_notes"
+    video_note_max_size: int = 16 * 1024 * 1024  # 16 MB
+    video_note_max_duration_sec: int = 60
 
     redis_online_key: str = "echoo:online"
     redis_last_seen_key: str = "echoo:last_seen"
